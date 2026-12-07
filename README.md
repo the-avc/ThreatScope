@@ -39,7 +39,34 @@ Fetch fresh raw samples from all six Radar endpoints:
 ```bash
 cd server
 npm run fetch-samples       # writes docs/sample-responses/*.json
+npm test                    # Vitest + Supertest (Cloudflare is mocked)
 ```
+
+## API
+
+The browser only talks to this API. It never calls Cloudflare directly.
+
+| Endpoint             | Query                                                                                                                                      | Returns                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| `GET /api/health`    | none                                                                                                                                       | `{ "status": "ok" }`                    |
+| `GET /api/pairs`     | `layer=L3\|L7` (required), `range=1d\|7d\|14d\|30d\|60d\|90d` (default `7d`), `limit` (default `100`, values above 200 are trimmed to 200) | `{ meta, data: PairObservation[] }`     |
+| `GET /api/locations` | as `/api/pairs`, plus `role=origin\|target` (required)                                                                                     | `{ meta, data: LocationObservation[] }` |
+
+`meta` carries the source's date window, `lastUpdated`, `normalization`, `units`, and the time our
+server fetched the data (`fetchedAt`). Values are **percentage shares** of the layer's total. L3 is
+measured in bytes and L7 in requests, so the two layers are never compared directly.
+
+### How upstream calls are kept low
+
+- Each dataset (endpoint × date range) is fetched **once**, always at Radar's maximum of 200 rows,
+  then trimmed to the requested `limit`. A user's choice of limit never causes a new Cloudflare call.
+- Results are cached in memory: 15 minutes for 1d, 7d and 14d, and 1 hour for 30d, 60d and 90d.
+- Identical requests that arrive at the same time share one upstream call (single-flight).
+- An expired entry is still served immediately while it refreshes in the background. If Cloudflare
+  is down, the last good data stays available, along with its timestamps.
+- Retries use exponential backoff with jitter, honour `Retry-After` on 429, and fail fast on any
+  other 4xx.
+- Responses carry an `ETag`, so browsers get `304 Not Modified` when nothing changed.
 
 ## Data attribution
 

@@ -148,3 +148,17 @@ and the matching layer 3 page.
 | `normalization` param                                       | Only on pairs endpoints: `PERCENTAGE` \| `MIN_MAX`.                                                  | `PERCENTAGE`                                                                | Keep the default (`PERCENTAGE`).                                                      |
 | `magnitude` (L3 pairs only)                                 | `MITIGATED_BYTES` \| `MITIGATED_ATTACKS`                                                             | Not sent. Units came back as `bytes`.                                       | Keep the default, and always show `units` from `meta`.                                |
 | Layer-specific filters                                      | L3: `protocol`, `ipVersion`. L7: `mitigationProduct`, `asn`, `httpMethod`…                           | Not used.                                                                   | Out of scope until a later version.                                                   |
+
+---
+
+## 6. Findings at full size (limit=200, checked in v0.2)
+
+- **Special location codes.** L7 pairs contain the origin `T1` (name `"T1"`) in lower-ranked rows:
+  rows 136, 158 and 159 for `7d`, and row 96 for `90d`. In Cloudflare geolocation, `T1` means the
+  **Tor network** (and `XX` means unknown). These aren't countries and have no centroid, so the
+  schema accepts any 2-character code `[A-Z0-9]{2}`, and the client keeps them out of the globe
+  but shows them in the table.
+- **Fewer rows than requested.** L3 location rankings return fewer than 200 rows (130–155),
+  because only that many countries appear. L3 and L7 pairs and L7 locations return the full 200.
+- **Window snapping.** `1d`, `7d` and `14d` windows snap to the hour. The `90d` window snapped to
+  midnight UTC (`2026-09-08T00:00:00Z` → `2026-12-07T00:00:00Z`).

@@ -9,22 +9,17 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  ENDPOINTS,
+  RADAR_BASE_URL as BASE_URL,
+  datasetParams,
+} from '../src/cloudflare/endpoints.js';
 import { loadConfig } from '../src/config.js';
 
-const BASE_URL = 'https://api.cloudflare.com/client/v4';
 const TIMEOUT_MS = 10_000;
 
-const ENDPOINTS = {
-  l3Pairs: '/radar/attacks/layer3/top/attacks',
-  l3Origins: '/radar/attacks/layer3/top/locations/origin',
-  l3Targets: '/radar/attacks/layer3/top/locations/target',
-  l7Pairs: '/radar/attacks/layer7/top/attacks',
-  l7Origins: '/radar/attacks/layer7/top/locations/origin',
-  l7Targets: '/radar/attacks/layer7/top/locations/target',
-} as const;
-
-// Radar requires a date window (dateRange or dateStart/dateEnd); there is no default.
-const PARAMS = { format: 'json', limit: '25', dateRange: '7d' };
+// Samples stay small (25 rows); the app itself fetches Radar's maximum.
+const PARAMS = datasetParams('7d', 25);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(here, '../../docs/sample-responses');
@@ -44,8 +39,8 @@ async function main() {
 
   const manifest: ManifestEntry[] = [];
 
-  for (const [key, endpointPath] of Object.entries(ENDPOINTS)) {
-    const url = `${BASE_URL}${endpointPath}?${new URLSearchParams(PARAMS)}`;
+  for (const [key, endpoint] of Object.entries(ENDPOINTS)) {
+    const url = `${BASE_URL}${endpoint.path}?${new URLSearchParams(PARAMS)}`;
     const fetchedAt = new Date().toISOString();
     try {
       const res = await fetch(url, {

@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- `GET /api/pairs?layer=L3|L7&range=…&limit=…` and `GET /api/locations?layer=…&role=origin|target&range=…&limit=…`, each returning `{ meta, data }`.
+- Date ranges `1d`, `7d`, `14d`, `30d`, `60d`, `90d` (default `7d`). `limit` defaults to 100, and values above Radar's maximum of 200 are trimmed.
+- `radarGet()` client: 10 s timeout, 3 retries with exponential backoff and jitter on network errors and 5xx, `Retry-After` on 429, and fails fast on other 4xx. The token never appears in errors or logs.
+- Zod schemas and parsers that turn Radar responses into the internal model. Values must be finite numbers.
+- In-memory dataset cache with one upstream call per dataset and range. Each call always fetches 200 rows, which are trimmed locally. Concurrent requests share one call (single-flight), expired data is served while it refreshes, and the last good data is kept if Cloudflare fails. Data is kept for 15 minutes (1d, 7d, 14d) or 1 hour (30d, 60d, 90d).
+- `Cache-Control` and `ETag` on API responses, so unchanged data returns 304.
+- Vitest and Supertest tests: parsers (including a malformed fixture), retry logic, cache, and routes with Cloudflare mocked.
+- Client response types in `client/src/types/api.ts`.
+
+### Changed
+
+- Location codes accept Cloudflare special codes such as `T1` (Tor network) and `XX` (unknown), found in real L7 data.
+- `fetch-samples` reuses the endpoint definitions from `endpoints.ts`.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

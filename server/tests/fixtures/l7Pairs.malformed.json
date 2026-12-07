@@ -1,0 +1,48 @@
+{
+  "success": true,
+  "errors": [],
+  "result": {
+    "top_0": [
+      {
+        "originCountryAlpha2": "US",
+        "originCountryName": "United States",
+        "targetCountryName": "United States",
+        "targetCountryAlpha2": "US",
+        "value": "7.290908",
+        "rank": 1
+      },
+      {
+        "originCountryAlpha2": "CN",
+        "originCountryName": "China",
+        "targetCountryName": "United States",
+        "targetCountryAlpha2": "US",
+        "value": "not-a-number",
+        "rank": 2
+      },
+      {
+        "originCountryAlpha2": "FR",
+        "originCountryName": "France",
+        "targetCountryName": "United States",
+        "value": "5.558751",
+        "rank": 3
+      }
+    ],
+    "meta": {
+      "dateRange": [
+        {
+          "startTime": "2026-11-30T14:00:00Z",
+          "endTime": "2026-12-07T14:00:00Z"
+        }
+      ],
+      "confidenceInfo": null,
+      "normalization": "PERCENTAGE",
+      "lastUpdated": "2026-12-07T12:30:00Z",
+      "units": [
+        {
+          "name": "*",
+          "value": "requests"
+        }
+      ]
+    }
+  }
+}
