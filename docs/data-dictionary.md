@@ -1,0 +1,129 @@
+# Data dictionary: Cloudflare Radar attack endpoints
+
+Built from real responses saved in [`sample-responses/`](sample-responses/), fetched on
+2026-12-07 at about 14:55 UTC with `npm run fetch-samples` in `server/`.
+
+Request used for every endpoint:
+
+```text
+GET https://api.cloudflare.com/client/v4<path>?format=json&limit=25&dateRange=7d
+Authorization: Bearer <token>
+```
+
+> **A date window is required.** Without `dateRange` (or `dateStart` + `dateEnd`) Radar returns
+> HTTP 400, error code `2001`: _"You must send either range or start & end dates"_.
+
+---
+
+## 1. Common response shape
+
+All six endpoints return the same envelope:
+
+```jsonc
+{
+  "success": true,
+  "errors": [], // on failure: [{ "code": number, "message": string }], result = {}
+  "result": {
+    "top_0": [/* rows, see each endpoint */],
+    "meta": {
+      "dateRange": [{ "startTime": "2026-11-30T14:00:00Z", "endTime": "2026-12-07T14:00:00Z" }],
+      "confidenceInfo": null,
+      "normalization": "PERCENTAGE",
+      "lastUpdated": "2026-12-07T13:15:00Z",
+      "units": [{ "name": "*", "value": "bytes" }],
+    },
+  },
+}
+```
+
+### `meta` fields
+
+| Field            | Type (observed)                            | Notes                                                                           |
+| ---------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
+| `dateRange`      | `{ startTime: string; endTime: string }[]` | An **array** (one item for one window). ISO-8601 UTC. Window snaps to the hour. |
+| `confidenceInfo` | `null` in all six samples                  | Should be stored as nullable JSON; its shape when not null is unknown.          |
+| `normalization`  | `string`: `"PERCENTAGE"` in all six        |                                                                                 |
+| `lastUpdated`    | `string` (ISO-8601 UTC)                    | **Varies by endpoint**, even within one layer (see the table below).            |
+| `units`          | `{ name: string; value: string }[]`        | `name` is `"*"`. `value` is `"bytes"` for L3 and `"requests"` for L7.           |
+
+### Row field types
+
+| Field            | Type                               | Notes                                                                               |
+| ---------------- | ---------------------------------- | ----------------------------------------------------------------------------------- |
+| `*CountryAlpha2` | `string`                           | All observed values match `^[A-Z]{2}$`.                                             |
+| `*CountryName`   | `string`                           | English display name.                                                               |
+| `value`          | `string`, for example `"6.891587"` | Parses to a finite number in every sample. Rows are sorted by value, highest first. |
+| `rank`           | `number` (integer, starts at 1)    | **Missing from L3 pairs** (see below).                                              |
+
+---
+
+## 2. Per-endpoint summary
+
+| Key         | Path                                         | Row fields                                                                                              | `rank`? | Units    | `lastUpdated`        | Can draw arcs?    |
+| ----------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------- | -------- | -------------------- | ----------------- |
+| `l3Pairs`   | `/radar/attacks/layer3/top/attacks`          | `originCountryAlpha2`, `originCountryName`, `targetCountryAlpha2`, `targetCountryName`, `value`         | **No**  | bytes    | 2026-12-07T13:15:00Z | **Yes**           |
+| `l3Origins` | `/radar/attacks/layer3/top/locations/origin` | `originCountryAlpha2`, `originCountryName`, `value`, `rank`                                             | Yes     | bytes    | 2026-12-07T13:15:00Z | No (ranking only) |
+| `l3Targets` | `/radar/attacks/layer3/top/locations/target` | `targetCountryAlpha2`, `targetCountryName`, `value`, `rank`                                             | Yes     | bytes    | 2026-12-07T13:15:00Z | No (ranking only) |
+| `l7Pairs`   | `/radar/attacks/layer7/top/attacks`          | `originCountryAlpha2`, `originCountryName`, `targetCountryAlpha2`, `targetCountryName`, `value`, `rank` | Yes     | requests | 2026-12-07T12:30:00Z | **Yes**           |
+| `l7Origins` | `/radar/attacks/layer7/top/locations/origin` | `originCountryAlpha2`, `originCountryName`, `value`, `rank`                                             | Yes     | requests | 2026-12-07T13:30:00Z | No (ranking only) |
+| `l7Targets` | `/radar/attacks/layer7/top/locations/target` | `targetCountryAlpha2`, `targetCountryName`, `value`, `rank`                                             | Yes     | requests | 2026-12-07T13:30:00Z | No (ranking only) |
+
+All six had `normalization: "PERCENTAGE"`, `confidenceInfo: null`, 25 rows, and the same
+window, `2026-11-30T14:00:00Z` → `2026-12-07T14:00:00Z`.
+
+### What the values mean
+
+`value` is a **percentage share** of all attack traffic of that layer in the window. L3 is
+measured in bytes and L7 in requests. It is not a count of attacks. Sums of the top 25 in
+these samples:
+
+| Key         | Sum of top 25 `value` |
+| ----------- | --------------------- |
+| `l3Pairs`   | 45.6                  |
+| `l3Origins` | 83.2                  |
+| `l3Targets` | 99.99                 |
+| `l7Pairs`   | 61.9                  |
+| `l7Origins` | 81.9                  |
+| `l7Targets` | 92.7                  |
+
+So a pair's value is its share of **all** origin→target traffic, and the top 25 pairs do not
+add up to 100%.
+
+### Notes per layer
+
+- **L3** (`units = bytes`): the origin is the country of the Cloudflare data center that took
+  in the traffic, and the target is the attacked customer's billing country.
+- **L7** (`units = requests`): the origin is the source-IP geolocation, aggregated by
+  country.
+
+---
+
+## 3. Observations from the samples
+
+|                                     | `l3Pairs`         | `l7Pairs`                         |
+| ----------------------------------- | ----------------- | --------------------------------- |
+| Same-country pairs (draw as a ring) | `US→US` (rank 1)  | `US→US` (rank 1), `IN→IN`         |
+| Rows per target country             | US 18, HK 6, IN 1 | US 14, GB 3, IL 2, CA 2, others 1 |
+| Most rows with the same origin      | 3                 | 6                                 |
+
+- Targets are highly concentrated on the US. Expect most arcs to end in North America unless
+  we filter.
+- L3 had at most 3 rows per origin with no `limitPerLocation` sent, while L7 had up to 6. I
+  haven't confirmed whether L3 applies a default limit. We should check this when we add
+  `limitPerLocation` in v0.2.
+
+---
+
+## 4. Differences from PLAN.md Section 5
+
+| #   | PLAN.md assumption                                            | What the real response shows                                                                                    | Impact                                                                                                                               |
+| --- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Default window implied                                        | A date window is **required**; there is no default (HTTP 400, code 2001).                                       | `endpoints.ts` must always send `dateRange` (or `dateStart`/`dateEnd`). The window length needs a decision; `7d` was used here.      |
+| 2   | Pair rows have `rank` (internal `rank` = "position in top_0") | `l3Pairs` rows have **no `rank`**. The other five do.                                                           | Derive `rank` from the array index (index + 1) for L3 pairs. For the others, use the API `rank` and check that it matches the index. |
+| 3   | `meta.dateRange` → `dateStart`/`dateEnd`                      | `dateRange` is an **array** of `{ startTime, endTime }`.                                                        | The parser maps `dateRange[0].startTime/endTime` → `SourceMeta.dateStart/dateEnd`, and rejects an empty array.                       |
+| 4   | Location rows have a code/name                                | Fields are named by role: `originCountryAlpha2`/`Name` or `targetCountryAlpha2`/`Name`.                         | A separate Zod row schema per role.                                                                                                  |
+| 5   | One `lastUpdated` per layer                                   | `lastUpdated` **differs per endpoint** (L7 pairs 12:30 vs L7 locations 13:30).                                  | Keep `meta` per dataset. Don't share one timestamp across a layer.                                                                   |
+| 6   | `units` like `{ name, value }`                                | Confirmed, but `name` is `"*"`. The meaning is in `value` (`bytes` / `requests`).                               | The UI label should use `units[0].value`.                                                                                            |
+| 7   | `confidenceInfo` is an object                                 | It is `null` in every sample.                                                                                   | The schema must be `nullable()`.                                                                                                     |
+| 8   | Pair field names                                              | **Confirmed**: `originCountryAlpha2`, `originCountryName`, `targetCountryAlpha2`, `targetCountryName`, `value`. | None.                                                                                                                                |
+| 9   | `value` is a string                                           | **Confirmed**. All values are finite.                                                                           | None.                                                                                                                                |

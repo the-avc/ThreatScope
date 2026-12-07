@@ -7,11 +7,11 @@ Arcs show reported origin → target relationships between countries. They are *
 
 ## Structure
 
-| Folder | What it is |
-| --- | --- |
-| `client/` | React + Vite + TypeScript + Tailwind front end |
+| Folder    | What it is                                                                  |
+| --------- | --------------------------------------------------------------------------- |
+| `client/` | React + Vite + TypeScript + Tailwind front end                              |
 | `server/` | Node.js + Express + TypeScript API (the only part that talks to Cloudflare) |
-| `docs/` | Data dictionary and saved sample responses |
+| `docs/`   | Data dictionary and saved sample responses                                  |
 
 ## Requirements
 
