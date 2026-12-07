@@ -23,7 +23,7 @@ Arcs show reported origin → target relationships between countries. They are *
 ```bash
 # server (port 4000)
 cd server
-cp .env.example .env        # then put your token in CLOUDFLARE_TOKEN
+cp .env.example .env        # then put your token in CLOUDFLARE_API_TOKEN
 npm install
 npm run dev
 

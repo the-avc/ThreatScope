@@ -7,7 +7,7 @@ import { z } from 'zod';
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   CLIENT_ORIGIN: z.url().default('http://localhost:5173'),
-  CLOUDFLARE_TOKEN: z.string().trim().min(1, 'is required'),
+  CLOUDFLARE_API_TOKEN: z.string().trim().min(1, 'is required'),
 });
 
 export type Config = z.infer<typeof envSchema>;
@@ -22,8 +22,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     console.error(`Invalid environment configuration (check server/.env):\n${problems}`);
     process.exit(1);
   }
-  if (result.data.CLOUDFLARE_TOKEN === 'replace_me') {
-    console.error('CLOUDFLARE_TOKEN in server/.env is still the placeholder value.');
+  if (result.data.CLOUDFLARE_API_TOKEN === 'replace_me') {
+    console.error('CLOUDFLARE_API_TOKEN in server/.env is still the placeholder value.');
     process.exit(1);
   }
   return result.data;

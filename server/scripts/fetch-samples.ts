@@ -39,7 +39,7 @@ interface ManifestEntry {
 }
 
 async function main() {
-  const { CLOUDFLARE_TOKEN } = loadConfig();
+  const { CLOUDFLARE_API_TOKEN } = loadConfig();
   await mkdir(outDir, { recursive: true });
 
   const manifest: ManifestEntry[] = [];
@@ -49,7 +49,7 @@ async function main() {
     const fetchedAt = new Date().toISOString();
     try {
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${CLOUDFLARE_TOKEN}` },
+        headers: { Authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       const body: unknown = await res.json();
