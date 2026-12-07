@@ -1,0 +1,175 @@
+{
+  "success": true,
+  "errors": [],
+  "result": {
+    "top_0": [
+      {
+        "originCountryAlpha2": "US",
+        "originCountryName": "United States",
+        "value": "16.876474",
+        "rank": 1
+      },
+      {
+        "originCountryAlpha2": "BR",
+        "originCountryName": "Brazil",
+        "value": "13.027349",
+        "rank": 2
+      },
+      {
+        "originCountryAlpha2": "SG",
+        "originCountryName": "Singapore",
+        "value": "4.926653",
+        "rank": 3
+      },
+      {
+        "originCountryAlpha2": "RU",
+        "originCountryName": "Russian Federation",
+        "value": "4.283426",
+        "rank": 4
+      },
+      {
+        "originCountryAlpha2": "GB",
+        "originCountryName": "United Kingdom",
+        "value": "3.627608",
+        "rank": 5
+      },
+      {
+        "originCountryAlpha2": "IN",
+        "originCountryName": "India",
+        "value": "3.292096",
+        "rank": 6
+      },
+      {
+        "originCountryAlpha2": "AR",
+        "originCountryName": "Argentina",
+        "value": "2.959665",
+        "rank": 7
+      },
+      {
+        "originCountryAlpha2": "BD",
+        "originCountryName": "Bangladesh",
+        "value": "2.66934",
+        "rank": 8
+      },
+      {
+        "originCountryAlpha2": "CL",
+        "originCountryName": "Chile",
+        "value": "2.660982",
+        "rank": 9
+      },
+      {
+        "originCountryAlpha2": "UA",
+        "originCountryName": "Ukraine",
+        "value": "2.528251",
+        "rank": 10
+      },
+      {
+        "originCountryAlpha2": "FR",
+        "originCountryName": "France",
+        "value": "2.450883",
+        "rank": 11
+      },
+      {
+        "originCountryAlpha2": "CO",
+        "originCountryName": "Colombia",
+        "value": "2.420457",
+        "rank": 12
+      },
+      {
+        "originCountryAlpha2": "HK",
+        "originCountryName": "Hong Kong",
+        "value": "2.401533",
+        "rank": 13
+      },
+      {
+        "originCountryAlpha2": "MX",
+        "originCountryName": "Mexico",
+        "value": "2.272756",
+        "rank": 14
+      },
+      {
+        "originCountryAlpha2": "TW",
+        "originCountryName": "Taiwan",
+        "value": "2.219879",
+        "rank": 15
+      },
+      {
+        "originCountryAlpha2": "PL",
+        "originCountryName": "Poland",
+        "value": "2.065402",
+        "rank": 16
+      },
+      {
+        "originCountryAlpha2": "DE",
+        "originCountryName": "Germany",
+        "value": "2.003845",
+        "rank": 17
+      },
+      {
+        "originCountryAlpha2": "CA",
+        "originCountryName": "Canada",
+        "value": "1.491958",
+        "rank": 18
+      },
+      {
+        "originCountryAlpha2": "ES",
+        "originCountryName": "Spain",
+        "value": "1.471483",
+        "rank": 19
+      },
+      {
+        "originCountryAlpha2": "IT",
+        "originCountryName": "Italy",
+        "value": "1.439878",
+        "rank": 20
+      },
+      {
+        "originCountryAlpha2": "TH",
+        "originCountryName": "Thailand",
+        "value": "1.407542",
+        "rank": 21
+      },
+      {
+        "originCountryAlpha2": "ZA",
+        "originCountryName": "South Africa",
+        "value": "1.386404",
+        "rank": 22
+      },
+      {
+        "originCountryAlpha2": "ID",
+        "originCountryName": "Indonesia",
+        "value": "1.223343",
+        "rank": 23
+      },
+      {
+        "originCountryAlpha2": "AZ",
+        "originCountryName": "Azerbaijan",
+        "value": "1.107566",
+        "rank": 24
+      },
+      {
+        "originCountryAlpha2": "JP",
+        "originCountryName": "Japan",
+        "value": "1.014911",
+        "rank": 25
+      }
+    ],
+    "meta": {
+      "dateRange": [
+        {
+          "startTime": "2026-11-30T14:00:00Z",
+          "endTime": "2026-12-07T14:00:00Z"
+        }
+      ],
+      "confidenceInfo": null,
+      "normalization": "PERCENTAGE",
+      "lastUpdated": "2026-12-07T13:15:00Z",
+      "units": [
+        {
+          "name": "*",
+          "value": "bytes"
+        }
+      ]
+    }
+  }
+}
