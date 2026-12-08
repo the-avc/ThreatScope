@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Speed slider in the globe controls (0.25× to 2×) for the laser streaks and target rings. The choice is remembered in the browser, and the slider is disabled while Animate is off.
+- A collapsible "Display settings" section holds Rotate, Animate, Glow and Speed. It is closed by default, and its open or closed state is remembered. "Reset view" and "Table view" stay visible.
+
+### Changed
+
+- Table page: a sticky top bar with a clear "Back to globe" button (Esc also goes back) and the theme switch. Column titles stay visible while scrolling, whole rows are clickable, and "Show on globe" appears on hover or focus. On phones the table fits the screen without sideways scrolling.
+- Calmer typography: sentence-case labels instead of letter-spaced capitals, with mono kept only for numbers. Panels, buttons and focus rings share one style (`src/lib/ui.ts`).
+- Globe controls use on/off switches. The detail panel no longer repeats information: a pair shows its title, rank, value and meaning, and a country shows its ranks and its incoming and outgoing pairs.
+- Selecting a pair or a country now filters the globe to just its arcs, rings and dots, instead of dimming everything else. The remaining arcs keep exactly the default look. Selecting a pair also flies the camera to the arc.
+- Light theme: the globe page has a soft blue-grey vignette instead of a flat background.
+- All times are shown in IST (Asia/Kolkata), and the data window shows times as well as dates.
+- Fresher data on screen: when the server answers with old data (it is fetching newer data from Cloudflare), the page asks again after 5, 10, 20 and 40 seconds and shows "updating…". "out of date" with a Refresh button appears only if newer data still hasn't arrived. Background refreshes skip the browser cache (unchanged data is a cheap 304).
+- Phones: the controls fold behind a "Controls" button, details open as a bottom sheet, the legend is shorter (and still carries the data attribution), and the globe starts zoomed out so it fits the screen.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

@@ -32,30 +32,27 @@ export function valueCaption(meta: SourceMeta, layer: string): string {
     : `${meta.normalization.toLowerCase()} · ${unitOf(meta)}`;
 }
 
-const dateFmt = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
+// All times are shown in Indian Standard Time (UTC+5:30). The API sends UTC.
+const TIME_ZONE = 'Asia/Kolkata';
+export const TIME_ZONE_LABEL = 'IST';
+
 const dateTimeFmt = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
   hour: '2-digit',
   minute: '2-digit',
-  timeZone: 'UTC',
+  hourCycle: 'h23',
+  timeZone: TIME_ZONE,
 });
 
-export function formatDate(iso: string): string {
-  return dateFmt.format(new Date(iso));
-}
-
+/** "8 Dec, 19:00 IST" */
 export function formatDateTime(iso: string): string {
-  return `${dateTimeFmt.format(new Date(iso))} UTC`;
+  return `${dateTimeFmt.format(new Date(iso))} ${TIME_ZONE_LABEL}`;
 }
 
+/** "1 Dec, 14:30 – 8 Dec, 14:30 IST". Times matter: the window doesn't start at midnight IST. */
 export function formatWindow(meta: SourceMeta): string {
-  return `${formatDate(meta.dateStart)} – ${formatDate(meta.dateEnd)}`;
+  return `${dateTimeFmt.format(new Date(meta.dateStart))} – ${formatDateTime(meta.dateEnd)}`;
 }
 
 export function escapeHtml(text: string): string {

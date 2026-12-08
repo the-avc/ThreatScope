@@ -1,5 +1,6 @@
 import { unitOf } from '../../lib/format';
 import { LAYER_INFO } from '../../lib/layers';
+import { panel } from '../../lib/ui';
 import type { Layer, SourceMeta } from '../../types/api';
 
 interface Props {
@@ -13,15 +14,15 @@ export function Legend({ layer, color, meta, pairCount }: Props) {
   return (
     <aside
       aria-label="Legend"
-      className="pointer-events-auto rounded-lg border border-slate-300/70 bg-white/80 px-4 py-2 text-[11px] text-slate-700 shadow-sm backdrop-blur dark:border-slate-700/60 dark:bg-slate-950/70 dark:text-slate-300"
+      className={`${panel} pointer-events-auto px-4 py-2 text-xs text-slate-700 dark:text-slate-300`}
     >
       <ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
         <li className="flex items-center gap-2">
           <span className="h-0.5 w-6 rounded" style={{ background: color }} aria-hidden />
-          {LAYER_INFO[layer].title}: reported origin → target share
+          {LAYER_INFO[layer].title}: origin → target
         </li>
-        <li>
-          Width = share of {meta ? unitOf(meta) : 'traffic'} (top {pairCount} pairs)
+        <li className="hidden sm:block">
+          Thicker = bigger share of {meta ? unitOf(meta) : 'traffic'} (top {pairCount} pairs)
         </li>
         <li className="flex items-center gap-2">
           <span
@@ -29,15 +30,16 @@ export function Legend({ layer, color, meta, pairCount }: Props) {
             style={{ borderColor: color }}
             aria-hidden
           />
-          Ring = target country
+          Ring = target
         </li>
-        <li className="flex items-center gap-2">
+        <li className="hidden items-center gap-2 sm:flex">
           <span className="h-0.5 w-6 rounded bg-slate-400" aria-hidden />
-          Grey = Tor / unknown (placeholder point in Antarctica)
+          Grey = Tor / unknown, drawn from Antarctica
         </li>
       </ul>
-      <p className="mt-1 text-center text-slate-500">
-        Aggregated observations for the selected window. Not live traffic.
+      <p className="mt-1 text-center text-slate-500 dark:text-slate-400">
+        Totals for the selected period, not live traffic.
+        <span className="lg:hidden"> Data: Cloudflare Radar (CC BY-NC 4.0).</span>
       </p>
     </aside>
   );

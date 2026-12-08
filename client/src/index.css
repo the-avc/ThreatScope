@@ -7,6 +7,15 @@ body {
   @apply bg-slate-100 text-slate-800 antialiased dark:bg-[#05080f] dark:text-slate-200;
 }
 
+/* Globe page background. Light theme: bright behind the globe, fading to a cool blue-grey at
+   the edges, so the globe sits in space instead of on a flat page. Dark theme: plain night. */
+.globe-backdrop {
+  background: radial-gradient(ellipse 75% 70% at 50% 48%, #ffffff 0%, #eef3f9 45%, #d3deeb 100%);
+}
+.dark .globe-backdrop {
+  background: #05080f;
+}
+
 /* Hover tooltips rendered by globe.gl */
 .float-tooltip-kap {
   @apply rounded-md! border border-slate-300 bg-white/95! p-0! text-slate-800! shadow-lg;
@@ -18,10 +27,10 @@ body {
   @apply max-w-xs space-y-1 px-3 py-2 text-xs;
 }
 .tt-title {
-  @apply font-mono font-bold uppercase tracking-wider;
+  @apply font-semibold text-slate-900 dark:text-white;
 }
 .tt-value {
-  @apply font-mono text-base font-bold;
+  @apply text-base font-semibold tabular-nums;
 }
 .tt-value span {
   @apply text-[11px] font-normal text-slate-500;
@@ -33,5 +42,5 @@ body {
   @apply text-[11px] text-amber-700 dark:text-amber-400;
 }
 .tt-hint {
-  @apply text-[10px] uppercase tracking-wider text-slate-500;
+  @apply text-[11px] text-slate-500;
 }

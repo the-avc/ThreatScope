@@ -1,4 +1,5 @@
 import type { Theme } from '../../lib/theme';
+import { panel } from '../../lib/ui';
 
 interface Props {
   theme: Theme;
@@ -13,7 +14,7 @@ export function ThemeToggle({ theme, onToggle }: Props) {
       onClick={onToggle}
       aria-label={`Switch to ${next} theme`}
       title={`Switch to ${next} theme`}
-      className="pointer-events-auto flex size-11 items-center justify-center rounded-full border border-slate-300/70 bg-white/80 text-slate-700 shadow-sm backdrop-blur transition hover:text-slate-950 dark:border-slate-700/60 dark:bg-slate-950/70 dark:text-slate-300 dark:hover:text-white"
+      className={`${panel} pointer-events-auto flex size-11 shrink-0 items-center justify-center rounded-full! text-slate-700 transition hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-slate-300 dark:hover:text-white`}
     >
       {theme === 'dark' ? (
         // Sun

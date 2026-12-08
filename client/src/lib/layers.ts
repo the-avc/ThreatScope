@@ -40,7 +40,3 @@ export function arcMeaning(layer: Layer, origin: string, target: string): string
     ? `Ingested at Cloudflare data centers in ${origin} → targeting customers billed in ${target}`
     : `Requests from IPs geolocated to ${origin} → targeting customers billed in ${target}`;
 }
-
-export function originRoleLabel(layer: Layer): string {
-  return layer === 'L3' ? 'As ingestion location (origin)' : 'As source-IP location (origin)';
-}

@@ -7,9 +7,15 @@ import { DetailPanel } from './components/panels/DetailPanel';
 import { TablePage } from './components/table/TablePage';
 import { useGeoData } from './hooks/useGeoData';
 import { useLocations, usePairs } from './hooks/usePairs';
-import { usePrefersReducedMotion, useStoredFlag, useTheme } from './hooks/usePreferences';
+import {
+  usePrefersReducedMotion,
+  useStoredFlag,
+  useStoredNumber,
+  useTheme,
+} from './hooks/usePreferences';
 import { goTo, useView } from './hooks/useView';
 import { PALETTES } from './lib/theme';
+import { panel, secondaryButton } from './lib/ui';
 import type { DateRange, Layer } from './types/api';
 import type { Selection } from './types/ui';
 
@@ -25,6 +31,7 @@ export default function App() {
   const [rotate, setRotate] = useState(() => !reducedMotion);
   const [resetKey, setResetKey] = useState(0);
   const [glow, setGlow] = useStoredFlag('threatscope:glow', true);
+  const [speed, setSpeed] = useStoredNumber('threatscope:speed', 1, 0.25, 2);
 
   const pairs = usePairs(layer, range);
   const { countries, centroids } = useGeoData();
@@ -50,12 +57,16 @@ export default function App() {
     setSelection((s) => (s?.kind === 'pair' ? null : s));
   };
 
-  // Escape closes the detail panel.
+  // Escape closes the detail panel on the globe, and goes back to the globe from the table.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelection(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (view === 'table') goTo('globe');
+      else setSelection(null);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [view]);
 
   const themeToggle = (
     <ThemeToggle
@@ -79,12 +90,14 @@ export default function App() {
           onLayerChange={changeLayer}
           onRangeChange={changeRange}
           onRetry={pairs.reload}
+          dataChecking={pairs.checking}
+          onRefreshData={pairs.retry}
           onSelect={(s) => {
             select(s);
             goTo('globe');
           }}
+          themeToggle={themeToggle}
         />
-        <div className="fixed bottom-4 right-4">{themeToggle}</div>
       </>
     );
   }
@@ -92,7 +105,7 @@ export default function App() {
   const geoReady = countries.status === 'success' && centroids.status === 'success';
 
   return (
-    <main className="fixed inset-0 overflow-hidden" aria-label="Attack globe">
+    <main className="globe-backdrop fixed inset-0 overflow-hidden" aria-label="Attack globe">
       {geoReady && (
         <ThreatGlobe
           key={resetKey}
@@ -104,6 +117,7 @@ export default function App() {
           palette={palette}
           selection={selection}
           animate={animate}
+          speed={speed}
           rotate={rotate}
           glow={glow}
           onSelect={select}
@@ -136,8 +150,12 @@ export default function App() {
         onLayerChange={changeLayer}
         onRangeChange={changeRange}
         onToggleAnimate={() => setAnimate((a) => !a)}
+        speed={speed}
+        onSpeedChange={setSpeed}
         onToggleRotate={() => setRotate((r) => !r)}
         onToggleBloom={() => setGlow((g) => !g)}
+        dataChecking={pairs.checking}
+        onRefreshData={pairs.retry}
         onResetView={() => {
           setSelection(null);
           setResetKey((k) => k + 1);
@@ -145,7 +163,8 @@ export default function App() {
       />
 
       {selection && data && (
-        <div className="pointer-events-none absolute bottom-36 left-4 right-4 top-52 z-10 flex items-start sm:right-auto">
+        // Phones: a sheet at the bottom of the screen. Larger screens: a panel on the left.
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex max-h-[55dvh] items-end p-3 sm:inset-x-auto sm:bottom-32 sm:left-4 sm:top-56 sm:max-h-none sm:items-start sm:p-0">
           <DetailPanel
             selection={selection}
             layer={layer}
@@ -160,8 +179,8 @@ export default function App() {
         </div>
       )}
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-3 p-4">
-        <p className="hidden max-w-48 text-[10px] leading-snug text-slate-500 lg:block">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-3 p-3 sm:p-4">
+        <p className="hidden max-w-48 text-[11px] leading-snug text-slate-500 lg:block dark:text-slate-400">
           Data: Cloudflare Radar (CC BY-NC 4.0)
           <br />
           Map: Natural Earth (public domain)
@@ -192,7 +211,7 @@ function StatusOverlay(props: {
         <button
           type="button"
           onClick={props.onRetry}
-          className="pointer-events-auto rounded-md border border-slate-300 px-3 py-1 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-900"
+          className={`${secondaryButton} pointer-events-auto`}
         >
           Try again
         </button>
@@ -200,8 +219,8 @@ function StatusOverlay(props: {
     );
   } else if (props.loading) {
     content = (
-      <p role="status" className="font-mono text-xs uppercase tracking-widest text-slate-500">
-        Loading latest reported observation…
+      <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
+        Loading attack data…
       </p>
     );
   } else if (props.empty) {
@@ -211,9 +230,7 @@ function StatusOverlay(props: {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-      <div className="rounded-lg border border-slate-300/70 bg-white/85 px-5 py-3 backdrop-blur dark:border-slate-700/60 dark:bg-slate-950/80">
-        {content}
-      </div>
+      <div className={`${panel} px-5 py-3`}>{content}</div>
     </div>
   );
 }

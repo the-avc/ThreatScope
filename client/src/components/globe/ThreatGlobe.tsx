@@ -18,6 +18,8 @@ interface Props {
   palette: GlobePalette;
   selection: Selection | null;
   animate: boolean;
+  /** Animation speed: 1 = normal, 2 = twice as fast, 0.5 = half speed. */
+  speed: number;
   rotate: boolean;
   /** Bloom glow on (only takes effect when the palette supports it, i.e. dark theme). */
   glow: boolean;
@@ -53,6 +55,8 @@ interface SpotDatum {
 }
 
 const DEFAULT_VIEW = { lat: 25, lng: -20, altitude: 2.3 };
+/** On narrow (phone) screens start further away, so the whole globe fits. */
+const NARROW_VIEW_ALTITUDE = 3.6;
 const COUNTRY_VIEW_ALTITUDE = 1.5;
 
 /** react-globe.gl passes data back as `object`; these narrow it to our types. */
@@ -72,6 +76,7 @@ export function ThreatGlobe({
   palette,
   selection,
   animate,
+  speed,
   rotate,
   glow,
   onSelect,
@@ -103,7 +108,11 @@ export function ThreatGlobe({
   useEffect(() => {
     const globe = globeRef.current;
     if (!ready || !globe) return;
-    globe.pointOfView(DEFAULT_VIEW, 0);
+    const narrow = window.innerWidth < 640;
+    globe.pointOfView(
+      narrow ? { ...DEFAULT_VIEW, altitude: NARROW_VIEW_ALTITUDE } : DEFAULT_VIEW,
+      0,
+    );
     // High-DPI screens (2–3×) would render, and bloom, 4–9× the pixels; 1.5× looks the same
     // on a moving 3D scene and keeps frames smooth.
     globe.renderer().setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -155,6 +164,16 @@ export function ThreatGlobe({
     const point = resolvePoint(selectedCode, centroids);
     if (point) globe.pointOfView({ ...point, altitude: COUNTRY_VIEW_ALTITUDE }, 1000);
   }, [ready, selectedCode, centroids]);
+
+  // Fly to a selected pair, so its arc is in view (it may be on the far side of the globe).
+  const selectedPair = selection?.kind === 'pair' ? selection.pair : null;
+  useEffect(() => {
+    const globe = globeRef.current;
+    if (!ready || !globe || !selectedPair) return;
+    const a = resolvePoint(selectedPair.originCode, centroids);
+    const b = resolvePoint(selectedPair.targetCode, centroids);
+    if (a && b) globe.pointOfView(viewOfArc(a, b), 1000);
+  }, [ready, selectedPair, centroids]);
 
   // --- Data for the layers --------------------------------------------------------------
 
@@ -217,8 +236,6 @@ export function ThreatGlobe({
     return { arcs, spots };
   }, [pairs, centroids]);
 
-  const targets = useMemo(() => spots.filter((s) => s.role === 'target'), [spots]);
-
   // Countries that appear in the current pairs get a slightly lighter cap.
   const activeCodes = useMemo(
     () => new Set(pairs.flatMap((p) => [p.originCode, p.targetCode])),
@@ -231,16 +248,31 @@ export function ThreatGlobe({
   // Hovering then touches just the hovered objects instead of rebuilding all ~400 arcs.
 
   const selectedPairRank = selection?.kind === 'pair' ? selection.pair.rank : null;
+  const filtering = selectedCode !== null || selectedPairRank !== null;
 
-  /** When a country or pair is selected, arcs not involved fade back. */
-  const isDimmed = useCallback(
+  /** Is this pair part of the selection? With nothing selected, every pair is. */
+  const isInvolved = useCallback(
     (pair: PairObservation) => {
-      if (selectedCode) return pair.originCode !== selectedCode && pair.targetCode !== selectedCode;
-      if (selectedPairRank !== null) return pair.rank !== selectedPairRank;
-      return false;
+      if (selectedCode) return pair.originCode === selectedCode || pair.targetCode === selectedCode;
+      if (selectedPairRank !== null) return pair.rank === selectedPairRank;
+      return true;
     },
     [selectedCode, selectedPairRank],
   );
+
+  // With a selection, only its arcs, rings and dots are drawn: the same globe, filtered.
+  const shownArcs = useMemo(
+    () => (filtering ? arcs.filter((a) => isInvolved(a.pair)) : arcs),
+    [arcs, filtering, isInvolved],
+  );
+  const shownSpots = useMemo(() => {
+    if (!filtering) return spots;
+    const keep = new Set(
+      pairs.filter(isInvolved).flatMap((p) => [`target:${p.targetCode}`, `origin:${p.originCode}`]),
+    );
+    return spots.filter((s) => keep.has(`${s.role}:${s.code}`));
+  }, [spots, pairs, filtering, isInvolved]);
+  const shownTargets = useMemo(() => shownSpots.filter((s) => s.role === 'target'), [shownSpots]);
 
   // Hover only brightens the hovered arc, so just two arcs change colour per hover.
   const arcColor = useCallback(
@@ -248,17 +280,27 @@ export function ThreatGlobe({
       const arc = asArc(d);
       const c = arc.placeholder ? palette.placeholder : color;
       const isHovered = hoveredArc === arc.pair.rank;
-      const dim = isHovered ? 1 : isDimmed(arc.pair) ? 0.07 : 1;
+      // Selected arcs use exactly the default colours; only hovering brightens the glow.
       const [a0, a1] =
         arc.kind === 'glow' ? (isHovered ? [0.35, 0.7] : palette.glowAlpha) : palette.laserAlpha;
-      return [withAlpha(c, a0 * dim), withAlpha(c, a1 * dim)];
+      return [withAlpha(c, a0), withAlpha(c, a1)];
     },
-    [palette, color, hoveredArc, isDimmed],
+    [palette, color, hoveredArc],
   );
 
+  // Time for one laser streak to travel its arc (ms); a higher speed means less time.
   const arcDashAnimateTime = useCallback(
-    (d: object) => (asArc(d).kind === 'glow' || !animate ? 0 : 1300 + asArc(d).phase * 900),
-    [animate],
+    (d: object) =>
+      asArc(d).kind === 'glow' || !animate ? 0 : (1300 + asArc(d).phase * 900) / speed,
+    [animate, speed],
+  );
+  const ringPropagationSpeed = useCallback(
+    (d: object) => (1.2 + 1.8 * asSpot(d).rel) * speed,
+    [speed],
+  );
+  const ringRepeatPeriod = useCallback(
+    (d: object) => (1400 - 600 * asSpot(d).rel) / speed,
+    [speed],
   );
 
   const arcLabel = useCallback(
@@ -370,7 +412,7 @@ export function ThreatGlobe({
     [onSelect],
   );
 
-  const ringsData = useMemo(() => (animate ? targets : []), [animate, targets]);
+  const ringsData = useMemo(() => (animate ? shownTargets : []), [animate, shownTargets]);
   const onGlobeReady = useCallback(() => setReady(true), []);
 
   return (
@@ -400,7 +442,7 @@ export function ThreatGlobe({
           onPolygonHover={onPolygonHover}
           onPolygonClick={onPolygonClick}
           // Laser arcs: a wide soft glow (easy to hover/click) plus bright streaks firing along it
-          arcsData={arcs}
+          arcsData={shownArcs}
           arcColor={arcColor}
           arcStroke={arcStroke}
           arcAltitudeAutoScale={0.45}
@@ -423,7 +465,7 @@ export function ThreatGlobe({
           ringPropagationSpeed={ringPropagationSpeed}
           ringRepeatPeriod={ringRepeatPeriod}
           // Glowing dots: bright at targets, small at origins (also click targets for small countries)
-          pointsData={spots}
+          pointsData={shownSpots}
           pointColor={pointColor}
           pointAltitude={pointAltitude}
           pointRadius={pointRadius}
@@ -442,8 +484,6 @@ const arcDashLength = (d: object) => (asArc(d).kind === 'glow' ? 1 : 0.14);
 const arcDashGap = (d: object) => (asArc(d).kind === 'glow' ? 0 : 0.6);
 const arcDashInitialGap = (d: object) => (asArc(d).kind === 'glow' ? 0 : asArc(d).phase);
 const ringMaxRadius = (d: object) => 2 + 6 * Math.sqrt(asSpot(d).rel);
-const ringPropagationSpeed = (d: object) => 1.2 + 1.8 * asSpot(d).rel;
-const ringRepeatPeriod = (d: object) => 1400 - 600 * asSpot(d).rel;
 const pointAltitude = (d: object) => (asSpot(d).role === 'target' ? 0.02 : 0.013);
 const pointRadius = (d: object) =>
   asSpot(d).role === 'target' ? 0.35 + 0.5 * asSpot(d).rel : 0.22;
@@ -457,3 +497,27 @@ const polygonLabel = (d: object) =>
  */
 const isInteractive = (_obj: unknown, data?: object) =>
   !(data && 'kind' in data && (data as ArcDatum).kind === 'laser');
+
+/** A camera position above the middle of an arc, far enough away to see the whole arc. */
+function viewOfArc(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const toVector = ({ lat, lng }: { lat: number; lng: number }) => {
+    const latRad = (lat * Math.PI) / 180;
+    const lngRad = (lng * Math.PI) / 180;
+    return [
+      Math.cos(latRad) * Math.cos(lngRad),
+      Math.cos(latRad) * Math.sin(lngRad),
+      Math.sin(latRad),
+    ] as const;
+  };
+  const [x1, y1, z1] = toVector(a);
+  const [x2, y2, z2] = toVector(b);
+  const angle = Math.acos(Math.min(1, x1 * x2 + y1 * y2 + z1 * z2)); // 0 … π radians apart
+  const [x, y, z] = [x1 + x2, y1 + y2, z1 + z2];
+  const length = Math.hypot(x, y, z);
+  if (length < 1e-6) return { ...a, altitude: 3 }; // opposite sides of the Earth
+  return {
+    lat: (Math.asin(z / length) * 180) / Math.PI,
+    lng: (Math.atan2(y, x) * 180) / Math.PI,
+    altitude: 1.4 + angle * 0.55,
+  };
+}

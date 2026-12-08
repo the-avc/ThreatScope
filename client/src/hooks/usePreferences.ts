@@ -53,6 +53,29 @@ export function useStoredFlag(key: string, defaultValue: boolean) {
   return [value, setValue] as const;
 }
 
+/** A number preference remembered in this browser (e.g. the animation speed). */
+export function useStoredNumber(key: string, defaultValue: number, min: number, max: number) {
+  const [value, setValue] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(key));
+      if (localStorage.getItem(key) !== null && saved >= min && saved <= max) return saved;
+    } catch {
+      // Storage can be blocked; use the default.
+    }
+    return defaultValue;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, String(value));
+    } catch {
+      // Not critical.
+    }
+  }, [key, value]);
+
+  return [value, setValue] as const;
+}
+
 const motionQuery = '(prefers-reduced-motion: reduce)';
 
 /** True when the user asked the OS for reduced motion. */

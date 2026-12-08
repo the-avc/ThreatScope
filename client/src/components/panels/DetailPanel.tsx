@@ -1,13 +1,7 @@
 import type { JsonState } from '../../hooks/useJson';
-import {
-  formatDateTime,
-  formatValue,
-  formatWindow,
-  isSpecialLocation,
-  locationName,
-  valueCaption,
-} from '../../lib/format';
-import { LAYER_INFO, arcMeaning, originRoleLabel } from '../../lib/layers';
+import { formatValue, isSpecialLocation, locationName, valueCaption } from '../../lib/format';
+import { LAYER_INFO, arcMeaning } from '../../lib/layers';
+import { fieldLabel, panel, secondaryButton } from '../../lib/ui';
 import type { Layer, LocationsResponse, PairObservation, SourceMeta } from '../../types/api';
 import type { Selection } from '../../types/ui';
 
@@ -28,7 +22,7 @@ export function DetailPanel(props: Props) {
     <aside
       aria-label="Details"
       aria-live="polite"
-      className="pointer-events-auto w-full max-w-xs overflow-hidden rounded-lg border border-slate-300/70 bg-white/90 text-slate-800 shadow-lg backdrop-blur dark:border-slate-700/60 dark:bg-slate-950/85 dark:text-slate-200"
+      className={`${panel} pointer-events-auto flex max-h-full w-full flex-col overflow-hidden text-slate-800 shadow-lg sm:max-w-xs dark:text-slate-200`}
     >
       {props.selection.kind === 'pair' ? (
         <PairDetails {...props} pair={props.selection.pair} />
@@ -47,14 +41,12 @@ function PanelHeader(props: {
 }) {
   return (
     <div className="flex items-start gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
-      <div className="min-w-0 flex-1 text-center">
-        <h2 className="truncate font-mono text-base font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-base font-semibold leading-snug text-slate-900 dark:text-white">
           {props.title}
         </h2>
-        <p
-          className="font-mono text-[11px] uppercase tracking-wider"
-          style={{ color: props.color }}
-        >
+        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <span className="size-2 shrink-0 rounded-full" style={{ background: props.color }} />
           {props.subtitle}
         </p>
       </div>
@@ -62,7 +54,8 @@ function PanelHeader(props: {
         type="button"
         onClick={props.onClose}
         aria-label="Close details"
-        className="-mr-1 rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+        title="Close (Esc)"
+        className="-mr-1 rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-sky-500 dark:hover:bg-slate-800 dark:hover:text-white"
       >
         <svg
           viewBox="0 0 24 24"
@@ -79,14 +72,6 @@ function PanelHeader(props: {
   );
 }
 
-function Footnote({ meta }: { meta: SourceMeta }) {
-  return (
-    <p className="border-t border-slate-200 px-4 py-2 text-center font-mono text-[10px] text-slate-500 dark:border-slate-800">
-      Window {formatWindow(meta)} · source updated {formatDateTime(meta.lastUpdated)}
-    </p>
-  );
-}
-
 function PairDetails({
   pair,
   layer,
@@ -99,25 +84,27 @@ function PairDetails({
   const origin = locationName(pair.originCode, pair.originName);
   const target = locationName(pair.targetCode, pair.targetName);
   const placeholder = isSpecialLocation(pair.originCode) || isSpecialLocation(pair.targetCode);
+  const countries = [
+    { code: pair.originCode, name: origin },
+    { code: pair.targetCode, name: target },
+  ].filter((c, i, all) => all.findIndex((x) => x.code === c.code) === i);
 
   return (
     <>
       <PanelHeader
-        title={`${pair.originCode} → ${pair.targetCode}`}
-        subtitle={`#${pair.rank} of ${pairs.length} ${layer} pairs`}
+        title={`${origin} → ${target}`}
+        subtitle={`Rank ${pair.rank} of ${pairs.length} · ${LAYER_INFO[layer].title}`}
         color={color}
         onClose={onClose}
       />
-      <div className="space-y-3 px-4 py-3 text-sm">
-        <p className="text-center">
-          <span className="font-semibold">{origin}</span> →{' '}
-          <span className="font-semibold">{target}</span>
-        </p>
-        <p className="text-center">
-          <span className="font-mono text-3xl font-bold" style={{ color }}>
+      <div className="space-y-3 overflow-y-auto px-4 py-3 text-sm">
+        <p>
+          <span className="text-3xl font-semibold tabular-nums" style={{ color }}>
             {formatValue(pair.value, meta)}
           </span>
-          <span className="block text-xs text-slate-500">{valueCaption(meta, layer)}</span>
+          <span className="block text-xs text-slate-500 dark:text-slate-400">
+            {valueCaption(meta, layer)}
+          </span>
         </p>
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
           {arcMeaning(layer, origin, target)}.
@@ -129,24 +116,18 @@ function PairDetails({
           </p>
         )}
         <div className="flex gap-2">
-          {[
-            { code: pair.originCode, name: origin },
-            { code: pair.targetCode, name: target },
-          ]
-            .filter((c, i, all) => all.findIndex((x) => x.code === c.code) === i)
-            .map((c) => (
-              <button
-                key={c.code}
-                type="button"
-                onClick={() => onSelect({ kind: 'country', code: c.code, name: c.name })}
-                className="flex-1 truncate rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-900"
-              >
-                View {c.name}
-              </button>
-            ))}
+          {countries.map((c) => (
+            <button
+              key={c.code}
+              type="button"
+              onClick={() => onSelect({ kind: 'country', code: c.code, name: c.name })}
+              className={`${secondaryButton} min-w-0 flex-1 truncate`}
+            >
+              About {c.name}
+            </button>
+          ))}
         </div>
       </div>
-      <Footnote meta={meta} />
     </>
   );
 }
@@ -163,57 +144,55 @@ function CountryDetails({
   onClose,
   onSelect,
 }: Props & { code: string; name: string }) {
-  const displayName = locationName(code, name);
-  const asTarget =
-    targets.status === 'success' ? targets.data.data.find((l) => l.code === code) : undefined;
-  const asOrigin =
-    origins.status === 'success' ? origins.data.data.find((l) => l.code === code) : undefined;
-
-  const subtitle = asTarget
-    ? `#${asTarget.rank} most-targeted · ${layer}`
-    : asOrigin
-      ? `#${asOrigin.rank} origin · ${layer}`
-      : `${layer} · ${LAYER_INFO[layer].short} layer`;
-
   const incoming = pairs.filter((p) => p.targetCode === code);
   const outgoing = pairs.filter((p) => p.originCode === code);
 
   return (
     <>
-      <PanelHeader title={displayName} subtitle={subtitle} color={color} onClose={onClose} />
-      <div className="space-y-3 px-4 py-3 text-xs">
+      <PanelHeader
+        title={locationName(code, name)}
+        subtitle={LAYER_INFO[layer].title}
+        color={color}
+        onClose={onClose}
+      />
+      <div className="space-y-4 overflow-y-auto px-4 py-3 text-xs">
         <dl className="space-y-1.5">
-          <RankRow label="As target" state={targets} entry={asTarget} meta={meta} color={color} />
+          <RankRow label="Rank as target" state={targets} code={code} color={color} />
           <RankRow
-            label={originRoleLabel(layer)}
+            label={layer === 'L3' ? 'Rank as data-center location' : 'Rank as source-IP location'}
             state={origins}
-            entry={asOrigin}
-            meta={meta}
+            code={code}
             color={color}
           />
         </dl>
 
         <PairList
-          title={`Incoming (${incoming.length} of top ${pairs.length} pairs)`}
+          title={`Attacks on ${locationName(code, name)}`}
+          note={`${incoming.length} of the top ${pairs.length} pairs`}
           pairs={incoming}
           side="origin"
           meta={meta}
           onSelect={onSelect}
         />
         <PairList
-          title={`Outgoing (${outgoing.length} of top ${pairs.length} pairs)`}
+          title={`Attacks from ${locationName(code, name)}`}
+          note={`${outgoing.length} of the top ${pairs.length} pairs`}
           pairs={outgoing}
           side="target"
           meta={meta}
           onSelect={onSelect}
         />
+        {incoming.length === 0 && outgoing.length === 0 && (
+          <p className="text-slate-500 dark:text-slate-400">
+            Not part of the top {pairs.length} pairs for this period.
+          </p>
+        )}
         {isSpecialLocation(code) && (
           <p className="rounded bg-slate-100 px-2 py-1.5 text-slate-600 dark:bg-slate-900 dark:text-slate-400">
             Not a country: drawn from a placeholder point in Antarctica.
           </p>
         )}
       </div>
-      <Footnote meta={meta} />
     </>
   );
 }
@@ -221,27 +200,30 @@ function CountryDetails({
 function RankRow(props: {
   label: string;
   state: JsonState<LocationsResponse>;
-  entry: { rank: number; value: number } | undefined;
-  meta: SourceMeta;
+  code: string;
   color: string;
 }) {
+  const { state } = props;
   let content: React.ReactNode;
-  if (props.state.status === 'loading' || props.state.status === 'idle') content = 'Loading…';
-  else if (props.state.status === 'error') content = 'Unavailable';
-  else if (!props.entry) content = 'Not in the top ranking';
-  else
-    content = (
+  if (state.status === 'loading' || state.status === 'idle') content = 'Loading…';
+  else if (state.status === 'error') content = 'Unavailable';
+  else {
+    const entry = state.data.data.find((l) => l.code === props.code);
+    content = entry ? (
       <>
         <span className="font-semibold" style={{ color: props.color }}>
-          #{props.entry.rank}
+          #{entry.rank}
         </span>{' '}
-        · {formatValue(props.entry.value, props.state.data.meta)}
+        · {formatValue(entry.value, state.data.meta)}
       </>
+    ) : (
+      'Not ranked'
     );
+  }
 
   return (
-    <div className="flex justify-between gap-2 font-mono">
-      <dt className="text-slate-500">{props.label}</dt>
+    <div className="flex justify-between gap-2 tabular-nums">
+      <dt className="text-slate-500 dark:text-slate-400">{props.label}</dt>
       <dd className="text-right">{content}</dd>
     </div>
   );
@@ -249,6 +231,7 @@ function RankRow(props: {
 
 function PairList(props: {
   title: string;
+  note: string;
   pairs: PairObservation[];
   side: 'origin' | 'target';
   meta: SourceMeta;
@@ -257,26 +240,27 @@ function PairList(props: {
   if (props.pairs.length === 0) return null;
   return (
     <section>
-      <h3 className="mb-1 font-mono text-[10px] uppercase tracking-widest text-slate-500">
+      <h3 className={`${fieldLabel} mb-1 flex justify-between gap-2`}>
         {props.title}
+        <span className="font-normal">{props.note}</span>
       </h3>
-      <ul className="max-h-40 space-y-0.5 overflow-y-auto pr-1">
+      <ul className="max-h-40 space-y-px overflow-y-auto pr-1">
         {props.pairs.map((p) => {
           const label =
-            props.side === 'origin'
-              ? `from ${locationName(p.originCode, p.originName)}`
-              : `to ${locationName(p.targetCode, p.targetName)}`;
+            p.originCode === p.targetCode
+              ? 'Within the same country'
+              : props.side === 'origin'
+                ? `from ${locationName(p.originCode, p.originName)}`
+                : `to ${locationName(p.targetCode, p.targetName)}`;
           return (
             <li key={p.rank}>
               <button
                 type="button"
                 onClick={() => props.onSelect({ kind: 'pair', pair: p })}
-                className="flex w-full justify-between gap-2 rounded px-1 py-0.5 text-left hover:bg-slate-100 dark:hover:bg-slate-900"
+                className="flex w-full justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-sky-500 dark:hover:bg-slate-800"
               >
-                <span className="truncate">
-                  {p.originCode === p.targetCode ? 'within the same country' : label}
-                </span>
-                <span className="font-mono">{formatValue(p.value, props.meta)}</span>
+                <span className="truncate">{label}</span>
+                <span className="tabular-nums">{formatValue(p.value, props.meta)}</span>
               </button>
             </li>
           );
