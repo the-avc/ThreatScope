@@ -3,6 +3,32 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-08
+
+### Added
+
+- 3D globe (`react-globe.gl` on Three.js) with raised country shapes and an ocean grid texture.
+- Laser arcs from origin to target for each attack pair. Each arc is a soft glow tube with bright streaks firing along it, and its width scales with the pair's share within the layer.
+- Pulsing impact rings and glowing dots at target countries. Same-country pairs (for example US → US) appear as rings.
+- Tor (`T1`) and unknown (`XX`) origins are drawn in grey from a labelled placeholder point in Antarctica.
+- Hover tooltips using the agreed layer wording. Clicking an arc pins it, and clicking a country zooms to it and shows its target and origin ranks plus its incoming and outgoing pairs.
+- L3 · Network / L7 · Application switch with plain-language explanations (L7 is the default), plus a date range picker (1–90 days).
+- Globe controls: Rotate, Animation, Glow (bloom, dark theme only, remembered per browser) and Reset view.
+- Dark and light themes, each with its own tuned colours and lighting. The theme follows the system setting until the user chooses one, and that choice is remembered.
+- Separate table view (`#/table`) listing the same pairs accessibly. Clicking a row returns to the globe with that pair pinned.
+- Header shows the data window, "Source updated" and "Fetched" times. The legend states that the arcs show aggregated observations, not live traffic.
+- Loading, error (with retry) and "No data available" states. `prefers-reduced-motion` turns animation and rotation off.
+- `client/scripts/build-geo.mjs`: generates country outlines (Natural Earth 1:110m) and label-point centroids (Natural Earth 1:50m and 1:10m) covering every location code the API returns.
+
+### Changed
+
+- The default number of pairs is now 200, Radar's maximum, in both the API and the client.
+- Both packages share the root `.prettierignore`.
+
+### Performance
+
+- Globe accessors are memoised so a hover updates only the affected objects. Thin laser streaks are skipped when hit-testing the pointer, arc tubes use lighter geometry, and the pixel ratio is capped at 1.5.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

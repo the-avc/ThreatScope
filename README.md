@@ -3,7 +3,22 @@
 A web app that visualises **Cloudflare Radar's aggregated DDoS attack data** on a 3D globe.
 Arcs show reported origin → target relationships between countries. They are **not** live traffic.
 
-> Status: early development (v0.1 — setup and data check).
+> Status: v0.3 (globe). Next: v0.4 (database).
+
+## What you see
+
+- **Arcs** (laser streaks) go from origin country to target country for the top 200 attack pairs
+  of the selected layer and date range. Arc width shows the pair's share.
+- **Rings** pulse at target countries. Same-country pairs (for example US → US) can't be arcs, so
+  they appear as the target's ring and in the table.
+- **L3 · Network layer** (cyan): packet floods, measured in bytes. The origin is the Cloudflare data
+  center country that received the traffic, and the target is the attacked customer's billing country.
+- **L7 · Application layer** (magenta): HTTP request floods. The origin is the country the source
+  IPs geolocate to.
+- **Tor (`T1`) and unknown (`XX`)** origins have no geography. They are drawn in grey from a
+  labelled placeholder point in Antarctica.
+- Click a country or an arc for details. Every pair is also listed in an accessible table below
+  the globe (`View all pairs as a table`, or `#/table`).
 
 ## Structure
 
@@ -46,11 +61,11 @@ npm test                    # Vitest + Supertest (Cloudflare is mocked)
 
 The browser only talks to this API. It never calls Cloudflare directly.
 
-| Endpoint             | Query                                                                                                                                      | Returns                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| `GET /api/health`    | none                                                                                                                                       | `{ "status": "ok" }`                    |
-| `GET /api/pairs`     | `layer=L3\|L7` (required), `range=1d\|7d\|14d\|30d\|60d\|90d` (default `7d`), `limit` (default `100`, values above 200 are trimmed to 200) | `{ meta, data: PairObservation[] }`     |
-| `GET /api/locations` | as `/api/pairs`, plus `role=origin\|target` (required)                                                                                     | `{ meta, data: LocationObservation[] }` |
+| Endpoint             | Query                                                                                                                                                           | Returns                                 |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `GET /api/health`    | none                                                                                                                                                            | `{ "status": "ok" }`                    |
+| `GET /api/pairs`     | `layer=L3\|L7` (required), `range=1d\|7d\|14d\|30d\|60d\|90d` (default `7d`), `limit` (default `200`, which is also Radar's maximum; larger values are trimmed) | `{ meta, data: PairObservation[] }`     |
+| `GET /api/locations` | as `/api/pairs`, plus `role=origin\|target` (required)                                                                                                          | `{ meta, data: LocationObservation[] }` |
 
 `meta` carries the source's date window, `lastUpdated`, `normalization`, `units`, and the time our
 server fetched the data (`fetchedAt`). Values are **percentage shares** of the layer's total. L3 is
@@ -70,4 +85,9 @@ measured in bytes and L7 in requests, so the two layers are never compared direc
 
 ## Data attribution
 
-Data: [Cloudflare Radar](https://radar.cloudflare.com/) (CC BY-NC 4.0).
+- Attack data: [Cloudflare Radar](https://radar.cloudflare.com/) (CC BY-NC 4.0).
+- Country outlines and points: [Natural Earth](https://www.naturalearthdata.com/) v5.1.2 (public
+  domain). `client/public/countries-110m.geojson` holds the 1:110m outlines.
+  `client/public/country-centroids.json` holds Natural Earth's label points (`LABEL_Y`/`LABEL_X`),
+  taken from the 1:50m countries and filled from the 1:10m map units and countries for small places
+  such as Réunion and Gibraltar. Regenerate both with `node scripts/build-geo.mjs` in `client/`.

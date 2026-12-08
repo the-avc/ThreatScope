@@ -1,5 +1,37 @@
 @import 'tailwindcss';
 
+/* Theme is driven by the `dark` class on <html> (see usePreferences.ts). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 body {
-  @apply bg-slate-950 text-slate-200 antialiased;
+  @apply bg-slate-100 text-slate-800 antialiased dark:bg-[#05080f] dark:text-slate-200;
+}
+
+/* Hover tooltips rendered by globe.gl */
+.float-tooltip-kap {
+  @apply rounded-md! border border-slate-300 bg-white/95! p-0! text-slate-800! shadow-lg;
+}
+.dark .float-tooltip-kap {
+  @apply border-slate-700 bg-slate-950/95! text-slate-200!;
+}
+.tt {
+  @apply max-w-xs space-y-1 px-3 py-2 text-xs;
+}
+.tt-title {
+  @apply font-mono font-bold uppercase tracking-wider;
+}
+.tt-value {
+  @apply font-mono text-base font-bold;
+}
+.tt-value span {
+  @apply text-[11px] font-normal text-slate-500;
+}
+.tt-text {
+  @apply leading-snug text-slate-600 dark:text-slate-400;
+}
+.tt-note {
+  @apply text-[11px] text-amber-700 dark:text-amber-400;
+}
+.tt-hint {
+  @apply text-[10px] uppercase tracking-wider text-slate-500;
 }

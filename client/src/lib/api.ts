@@ -1,10 +1,18 @@
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
 
-/** Small fetch wrapper: GETs JSON from our own API (never from Cloudflare). */
-export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { signal });
+/** URL of an endpoint on our own API (the browser never calls Cloudflare). */
+export function apiUrl(path: string, params: Record<string, string | number> = {}): string {
+  const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+  const qs = query.toString();
+  return `${API_URL}${path}${qs ? `?${qs}` : ''}`;
+}
+
+/** GETs JSON. Error messages use the API's `{ error }` body when there is one. */
+export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, { signal });
   if (!res.ok) {
-    throw new Error(`Request to ${path} failed with HTTP ${res.status}`);
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `Request failed with HTTP ${res.status}`);
   }
   return (await res.json()) as T;
 }

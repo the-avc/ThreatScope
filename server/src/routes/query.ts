@@ -2,7 +2,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { DATE_RANGES, DEFAULT_DATE_RANGE, RADAR_MAX_LIMIT } from '../cloudflare/endpoints.js';
 
-export const DEFAULT_LIMIT = 100;
+export const DEFAULT_LIMIT = 200;
 
 /** Shared query fields. `limit` above Radar's maximum (200) is trimmed, not rejected. */
 export const baseQuery = z.object({
