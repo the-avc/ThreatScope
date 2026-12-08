@@ -1,37 +1,43 @@
 import request from 'supertest';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { RadarError, type RadarGet } from '../src/cloudflare/client.js';
-import { ENDPOINTS, type DatasetKey } from '../src/cloudflare/endpoints.js';
-import { createRadarService } from '../src/services/radar.js';
+import { parseLocations, parsePairs } from '../src/cloudflare/parsers.js';
+import { getLatestLocations, getLatestPairs, getStatus } from '../src/db/queries.js';
+import type { Layer, LocationRole } from '../src/types/models.js';
 import { fixture } from './helpers.js';
 
+// Replace the database queries with fakes, so the tests don't need a database.
+vi.mock('../src/db/queries.js', () => ({
+  getLatestPairs: vi.fn(),
+  getLatestLocations: vi.fn(),
+  getStatus: vi.fn(),
+}));
+
 const CLIENT_ORIGIN = 'http://localhost:5173';
+const FETCHED_AT = '2026-12-08T10:00:00.000Z';
+const app = createApp(CLIENT_ORIGIN);
 
-const fixtureByPath = Object.fromEntries(
-  (Object.keys(ENDPOINTS) as DatasetKey[]).map((key) => [ENDPOINTS[key].path, key]),
-);
-
-/** App with the Cloudflare client mocked: it answers from tests/fixtures. */
-function setup(radarGet?: RadarGet) {
-  const mockGet = vi.fn<RadarGet>(
-    radarGet ?? (async (path) => fixture(fixtureByPath[path] as string)),
+/** By default the "database" answers with the saved real Cloudflare responses. */
+beforeEach(() => {
+  vi.mocked(getLatestPairs).mockImplementation(async (layer: Layer) =>
+    parsePairs(fixture(layer === 'L3' ? 'l3Pairs' : 'l7Pairs'), layer, FETCHED_AT),
   );
-  const app = createApp({ clientOrigin: CLIENT_ORIGIN, radar: createRadarService(mockGet) });
-  return { app, mockGet };
-}
+  vi.mocked(getLatestLocations).mockImplementation(async (layer: Layer, role: LocationRole) => {
+    const name = `${layer.toLowerCase()}${role === 'origin' ? 'Origins' : 'Targets'}`;
+    return parseLocations(fixture(name), layer, role, FETCHED_AT);
+  });
+});
 
 describe('GET /api/health', () => {
   it('returns ok', async () => {
-    const res = await request(setup().app).get('/api/health');
+    const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok' });
   });
 });
 
 describe('GET /api/pairs', () => {
-  it('returns parsed pairs with meta for L7', async () => {
-    const { app, mockGet } = setup();
+  it('returns the stored pairs with meta for L7', async () => {
     const res = await request(app).get('/api/pairs?layer=L7');
 
     expect(res.status).toBe(200);
@@ -41,49 +47,27 @@ describe('GET /api/pairs', () => {
       dateStart: '2026-11-30T14:00:00Z',
       normalization: 'PERCENTAGE',
       units: [{ name: '*', value: 'requests' }],
+      fetchedAt: FETCHED_AT,
     });
-    expect(res.body.meta.fetchedAt).toEqual(expect.any(String));
     expect(res.body.data[0]).toMatchObject({ layer: 'L7', originCode: 'US', rank: 1 });
     expect(typeof res.body.data[0].value).toBe('number');
-
-    // Default range 7d, always fetched at Radar's max limit.
-    expect(mockGet).toHaveBeenCalledWith('/radar/attacks/layer7/top/attacks', {
-      format: 'json',
-      dateRange: '7d',
-      limit: '200',
-    });
+    expect(getLatestPairs).toHaveBeenCalledWith('L7', '7d'); // default range
   });
 
   it('slices to the requested limit', async () => {
-    const res = await request(setup().app).get('/api/pairs?layer=L3&limit=5');
-    expect(res.body.data).toHaveLength(5);
+    const res = await request(app).get('/api/pairs?layer=L3&limit=5');
     expect(res.body.data.map((p: { rank: number }) => p.rank)).toEqual([1, 2, 3, 4, 5]);
   });
 
   it('trims a limit above 200 instead of rejecting it', async () => {
-    const res = await request(setup().app).get('/api/pairs?layer=L3&limit=5000');
+    const res = await request(app).get('/api/pairs?layer=L3&limit=5000');
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(25); // all the fixture has
   });
 
-  it('passes the chosen range to Radar', async () => {
-    const { app, mockGet } = setup();
+  it('reads the chosen range', async () => {
     await request(app).get('/api/pairs?layer=L3&range=90d');
-    expect(mockGet).toHaveBeenCalledWith(
-      '/radar/attacks/layer3/top/attacks',
-      expect.objectContaining({ dateRange: '90d' }),
-    );
-  });
-
-  it('calls Cloudflare once for many requests of the same dataset', async () => {
-    const { app, mockGet } = setup();
-    await Promise.all(
-      ['5', '25', '100', '200'].map((limit) =>
-        request(app).get(`/api/pairs?layer=L7&limit=${limit}`),
-      ),
-    );
-    await request(app).get('/api/pairs?layer=L7');
-    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(getLatestPairs).toHaveBeenCalledWith('L3', '90d');
   });
 
   it.each([
@@ -94,36 +78,29 @@ describe('GET /api/pairs', () => {
     ['zero limit', 'layer=L7&limit=0'],
     ['non-numeric limit', 'layer=L7&limit=abc'],
   ])('rejects %s with 400', async (_label, qs) => {
-    const { app, mockGet } = setup();
+    vi.mocked(getLatestPairs).mockClear();
     const res = await request(app).get(`/api/pairs?${qs}`);
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Invalid query');
-    expect(mockGet).not.toHaveBeenCalled();
+    expect(getLatestPairs).not.toHaveBeenCalled();
   });
 
-  it('returns 502 when Cloudflare fails and nothing is cached', async () => {
-    const { app } = setup(() => Promise.reject(new RadarError('Radar HTTP 503', 503)));
+  it('returns 503 when nothing has been stored yet', async () => {
+    vi.mocked(getLatestPairs).mockResolvedValueOnce(null);
     const res = await request(app).get('/api/pairs?layer=L7');
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual({ error: 'Data source unavailable. Please try again later.' });
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ error: 'No data stored yet. Please try again later.' });
   });
 
-  it('returns 502 when the response does not match the schema', async () => {
-    const { app } = setup(async () => fixture('l7Pairs.malformed'));
+  it('returns 500 without details when the database fails', async () => {
+    vi.mocked(getLatestPairs).mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await request(app).get('/api/pairs?layer=L7');
-    expect(res.status).toBe(502);
-  });
-
-  it('returns an empty list when Radar has no rows', async () => {
-    const empty = fixture('l7Pairs') as { result: { top_0: unknown[] } };
-    empty.result.top_0 = [];
-    const res = await request(setup(async () => empty).app).get('/api/pairs?layer=L7');
-    expect(res.status).toBe(200);
-    expect(res.body.data).toEqual([]);
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Internal server error' });
   });
 
   it('answers 304 when the client already has the same data', async () => {
-    const { app } = setup();
     const first = await request(app).get('/api/pairs?layer=L7');
     const second = await request(app)
       .get('/api/pairs?layer=L7')
@@ -134,28 +111,36 @@ describe('GET /api/pairs', () => {
 
 describe('GET /api/locations', () => {
   it.each([
-    ['L3', 'origin', '/radar/attacks/layer3/top/locations/origin', 'bytes'],
-    ['L3', 'target', '/radar/attacks/layer3/top/locations/target', 'bytes'],
-    ['L7', 'origin', '/radar/attacks/layer7/top/locations/origin', 'requests'],
-    ['L7', 'target', '/radar/attacks/layer7/top/locations/target', 'requests'],
-  ])('returns %s %s locations', async (layer, role, path, unit) => {
-    const { app, mockGet } = setup();
+    ['L3', 'origin', 'bytes'],
+    ['L3', 'target', 'bytes'],
+    ['L7', 'origin', 'requests'],
+    ['L7', 'target', 'requests'],
+  ])('returns %s %s locations', async (layer, role, unit) => {
     const res = await request(app).get(`/api/locations?layer=${layer}&role=${role}`);
-
     expect(res.status).toBe(200);
     expect(res.body.data[0]).toMatchObject({ layer, role, rank: 1 });
     expect(res.body.meta.units[0].value).toBe(unit);
-    expect(mockGet).toHaveBeenCalledWith(path, expect.objectContaining({ dateRange: '7d' }));
+    expect(getLatestLocations).toHaveBeenCalledWith(layer, role, '7d');
   });
 
   it('requires a valid role', async () => {
-    const res = await request(setup().app).get('/api/locations?layer=L7&role=attacker');
+    const res = await request(app).get('/api/locations?layer=L7&role=attacker');
     expect(res.status).toBe(400);
   });
 });
 
+describe('GET /api/status', () => {
+  it('returns the last run and the stored datasets', async () => {
+    vi.mocked(getStatus).mockResolvedValueOnce({ lastRun: null, datasets: [] });
+    const res = await request(app).get('/api/status');
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-cache');
+    expect(res.body).toEqual({ lastRun: null, datasets: [] });
+  });
+});
+
 it('returns 404 JSON for unknown routes', async () => {
-  const res = await request(setup().app).get('/api/nope');
+  const res = await request(app).get('/api/nope');
   expect(res.status).toBe(404);
   expect(res.body).toEqual({ error: 'Not found' });
 });

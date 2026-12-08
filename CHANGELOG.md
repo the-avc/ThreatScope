@@ -3,6 +3,31 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-08
+
+### Added
+
+- PostgreSQL database hosted on Supabase, managed with Prisma 7 (`@prisma/adapter-pg`). It has four tables: `IngestionRun`, `DatasetSnapshot`, `PairObservation` and `LocationObservation`.
+- `npm run ingest`: fetches all 36 datasets (6 endpoints × 6 date ranges) from Cloudflare, 3 at a time, and stores them. A failed dataset doesn't stop the others, and each run is recorded as `success`, `partial` or `failed`.
+- Duplicate check: each snapshot has a SHA-256 `contentHash` of its rows, `lastUpdated` and date window, unique per dataset, so unchanged data is never stored twice.
+- `GET /api/status`: the last ingest run and when each dataset was last stored.
+- `npm run db:migrate`, `db:deploy`, `db:generate` and `db:studio` scripts.
+- Row Level Security on every table, which blocks Supabase's public REST API.
+
+### Changed
+
+- The API now reads the newest stored data from the database instead of calling Cloudflare, so the app keeps working when Cloudflare is unreachable. If nothing is stored yet for a dataset, the API returns `503`.
+- New environment variables: `DATABASE_URL` (Supabase transaction pooler, used by the app) and `DIRECT_URL` (session pooler, used by migrations).
+
+### Removed
+
+- The in-memory Cloudflare cache. Caching returns with Redis in v0.5.
+
+### Notes
+
+- Cloudflare can return slightly different values with the same `lastUpdated` (see the data dictionary, section 7). Both versions are stored.
+- The database connection is encrypted, but Supabase's certificate is not verified yet.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

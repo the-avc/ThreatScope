@@ -23,3 +23,6 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 *.local
+
+# Generated Prisma client (rebuilt by `npm install` / `npm run db:generate`)
+server/src/generated/

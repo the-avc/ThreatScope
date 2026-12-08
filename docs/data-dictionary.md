@@ -162,3 +162,15 @@ and the matching layer 3 page.
   because only that many countries appear. L3 and L7 pairs and L7 locations return the full 200.
 - **Window snapping.** `1d`, `7d` and `14d` windows snap to the hour. The `90d` window snapped to
   midnight UTC (`2026-09-08T00:00:00Z` → `2026-12-07T00:00:00Z`).
+
+## 7. Findings from storing snapshots (v0.4)
+
+- **Values can change without `lastUpdated` changing.** Two back-to-back calls (about a minute
+  apart, 2026-12-08) to `layer7/top/attacks` with `dateRange=7d` returned the same
+  `lastUpdated` (07:30 UTC) and the same window, but slightly different values (US → US 7.1347 → 7.1459,
+  CN → US 5.8056 → 5.7980). The ranks were the same. So `contentHash` covers the rows themselves, not
+  just `lastUpdated`, and both versions are stored.
+- **Size:** one snapshot (≤ 200 rows plus the raw JSON) takes about 37 KB in Postgres, including
+  indexes. A run that stores all 36 datasets adds about 1.3 MB.
+- `lastUpdated` moves in steps of 15 minutes or more; most datasets are unchanged between runs
+  a few minutes apart.

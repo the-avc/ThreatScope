@@ -3,3 +3,5 @@ dist
 package-lock.json
 docs/sample-responses
 *.geojson
+server/src/generated
+server/prisma/migrations

@@ -1,0 +1,76 @@
+// Database schema. Each `model` below becomes one table in Postgres (Supabase).
+// After changing this file, run `npm run db:migrate` to update the database.
+// All times are stored in UTC.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// One row each time `npm run ingest` runs.
+model IngestionRun {
+  id           Int               @id @default(autoincrement())
+  startedAt    DateTime          @default(now())
+  finishedAt   DateTime?
+  status       String // "running", "success", "partial" or "failed"
+  errorSummary String?
+  snapshots    DatasetSnapshot[]
+}
+
+// One response from Cloudflare, for one dataset (e.g. "l7Pairs") and one date range (e.g. "7d").
+// If Cloudflare returns the same data again, it is not stored twice (see contentHash).
+model DatasetSnapshot {
+  id             Int                   @id @default(autoincrement())
+  runId          Int
+  run            IngestionRun          @relation(fields: [runId], references: [id])
+  datasetKey     String // "l3Pairs", "l3Origins", "l3Targets", "l7Pairs", "l7Origins" or "l7Targets"
+  dateRange      String // "1d", "7d", "14d", "30d", "60d" or "90d"
+  layer          String // "L3" or "L7"
+  dateStart      DateTime // start of the data window
+  dateEnd        DateTime // end of the data window
+  lastUpdated    DateTime // when Cloudflare last updated the data
+  normalization  String // e.g. "PERCENTAGE"
+  units          Json
+  confidenceInfo Json?
+  payload        Json // the full response from Cloudflare, as received
+  contentHash    String // fingerprint of the data, used to skip duplicates
+  fetchedAt      DateTime              @default(now())
+  pairs          PairObservation[]
+  locations      LocationObservation[]
+
+  @@unique([datasetKey, contentHash])
+  @@index([datasetKey, dateRange, fetchedAt])
+}
+
+// One origin → target row of a pairs snapshot.
+model PairObservation {
+  id         Int             @id @default(autoincrement())
+  snapshotId Int
+  snapshot   DatasetSnapshot @relation(fields: [snapshotId], references: [id])
+  rank       Int
+  originCode String
+  originName String
+  targetCode String
+  targetName String
+  value      Float
+
+  @@index([snapshotId])
+}
+
+// One country row of an origins or targets snapshot.
+model LocationObservation {
+  id         Int             @id @default(autoincrement())
+  snapshotId Int
+  snapshot   DatasetSnapshot @relation(fields: [snapshotId], references: [id])
+  role       String // "origin" or "target"
+  rank       Int
+  code       String
+  name       String
+  value      Float
+
+  @@index([snapshotId])
+}

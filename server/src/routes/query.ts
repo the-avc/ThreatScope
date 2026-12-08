@@ -23,6 +23,11 @@ export function sendInvalidQuery(res: Response, error: z.ZodError) {
   });
 }
 
+/** Nothing has been stored for this dataset yet (run `npm run ingest`). */
+export function sendNoData(res: Response) {
+  res.status(503).json({ error: 'No data stored yet. Please try again later.' });
+}
+
 /** Short browser cache; Express adds an ETag so unchanged data comes back as 304. */
 export function setCacheHeaders(res: Response) {
   res.setHeader('Cache-Control', 'public, max-age=60');

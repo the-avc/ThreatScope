@@ -1,18 +1,11 @@
 import express, { type ErrorRequestHandler } from 'express';
-import { RadarError } from './cloudflare/client.js';
-import { RadarSchemaError } from './cloudflare/parsers.js';
 import { healthRouter } from './routes/health.js';
 import { locationsRouter } from './routes/locations.js';
 import { pairsRouter } from './routes/pairs.js';
-import type { RadarService } from './services/radar.js';
-
-export interface AppDeps {
-  clientOrigin: string;
-  radar: RadarService;
-}
+import { statusRouter } from './routes/status.js';
 
 /** Builds the Express app without listening, so tests can use it directly. */
-export function createApp({ clientOrigin, radar }: AppDeps) {
+export function createApp(clientOrigin: string) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -24,20 +17,18 @@ export function createApp({ clientOrigin, radar }: AppDeps) {
   });
 
   app.use('/api/health', healthRouter);
-  app.use('/api/pairs', pairsRouter(radar));
-  app.use('/api/locations', locationsRouter(radar));
+  app.use('/api/pairs', pairsRouter);
+  app.use('/api/locations', locationsRouter);
+  app.use('/api/status', statusRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
   });
 
+  // Any unexpected error (for example the database is unreachable).
+  // Log only the message, never connection details.
   const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-    if (err instanceof RadarError || err instanceof RadarSchemaError) {
-      console.error(`[api] upstream error: ${err.message}`);
-      res.status(502).json({ error: 'Data source unavailable. Please try again later.' });
-      return;
-    }
-    console.error('[api] unexpected error:', err);
+    console.error('[api] error:', err instanceof Error ? err.message : err);
     res.status(500).json({ error: 'Internal server error' });
   };
   app.use(errorHandler);
