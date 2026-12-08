@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { RadarGet } from '../cloudflare/client.js';
+import { createRadarClient } from '../cloudflare/client.js';
 import {
   DATE_RANGES,
   ENDPOINTS,
@@ -8,34 +8,48 @@ import {
   type DateRange,
 } from '../cloudflare/endpoints.js';
 import { parseLocations, parsePairs } from '../cloudflare/parsers.js';
+import { loadConfig } from '../config.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { prisma } from '../db/prisma.js';
 import type { LocationObservation, PairObservation, SourceMeta } from '../types/models.js';
 
+/** Calls Cloudflare with our token (retries and timeouts are handled inside). */
+const radarGet = createRadarClient({ token: loadConfig().CLOUDFLARE_API_TOKEN });
+
+export interface Job {
+  key: DatasetKey;
+  range: DateRange;
+}
+
 /** Every dataset with every date range: 6 × 6 = 36 jobs. */
-export const JOBS = (Object.keys(ENDPOINTS) as DatasetKey[]).flatMap((key) =>
+export const ALL_JOBS: Job[] = (Object.keys(ENDPOINTS) as DatasetKey[]).flatMap((key) =>
   DATE_RANGES.map((range) => ({ key, range })),
 );
+
+/** Snapshots older than this are deleted by the daily cleanup. */
+export const KEEP_DAYS = 7;
 
 /** How many Cloudflare calls run at the same time. */
 const BATCH_SIZE = 3;
 
 /**
- * Fetches all 36 datasets from Cloudflare and stores the ones that changed.
+ * Fetches the given datasets from Cloudflare and stores the ones that changed.
  * A failed dataset is logged and skipped; the others are still stored.
+ * `trigger` says why the run happened: "manual", "daily" or "on-demand".
  */
-export async function runIngestion(radarGet: RadarGet) {
-  const run = await prisma.ingestionRun.create({ data: { status: 'running' } });
+export async function runIngestion(jobs: Job[], trigger: string) {
+  const run = await prisma.ingestionRun.create({ data: { status: 'running', trigger } });
 
   let stored = 0;
   let unchanged = 0;
   const errors: string[] = [];
 
-  for (let i = 0; i < JOBS.length; i += BATCH_SIZE) {
-    const batch = JOBS.slice(i, i + BATCH_SIZE);
+  for (let i = 0; i < jobs.length; i += BATCH_SIZE) {
+    const batch = jobs.slice(i, i + BATCH_SIZE);
     await Promise.all(
       batch.map(async ({ key, range }) => {
         try {
-          const result = await ingestDataset(radarGet, run.id, key, range);
+          const result = await ingestDataset(run.id, key, range);
           if (result === 'stored') stored++;
           else unchanged++;
           console.log(`[ingest] ${key}:${range} ${result}`);
@@ -49,7 +63,7 @@ export async function runIngestion(radarGet: RadarGet) {
   }
 
   let status = 'success';
-  if (errors.length === JOBS.length) status = 'failed';
+  if (errors.length === jobs.length) status = 'failed';
   else if (errors.length > 0) status = 'partial';
 
   await prisma.ingestionRun.update({
@@ -61,7 +75,7 @@ export async function runIngestion(radarGet: RadarGet) {
 }
 
 /** Fetches one dataset from Cloudflare, validates it, and stores it if it changed. */
-async function ingestDataset(radarGet: RadarGet, runId: number, key: DatasetKey, range: DateRange) {
+async function ingestDataset(runId: number, key: DatasetKey, range: DateRange) {
   const endpoint = ENDPOINTS[key];
   const payload = await radarGet(endpoint.path, datasetParams(range));
   const fetchedAt = new Date().toISOString();
@@ -96,7 +110,20 @@ async function saveSnapshot(s: NewSnapshot): Promise<'stored' | 'unchanged'> {
   if (existing) return 'unchanged';
 
   // One `create` saves the snapshot and all its rows together (all or nothing).
-  await prisma.datasetSnapshot.create({
+  try {
+    await createSnapshot(s);
+  } catch (err) {
+    // Another run stored the exact same data a moment ago (unique datasetKey + contentHash).
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      return 'unchanged';
+    }
+    throw err;
+  }
+  return 'stored';
+}
+
+function createSnapshot(s: NewSnapshot) {
+  return prisma.datasetSnapshot.create({
     data: {
       runId: s.runId,
       datasetKey: s.key,
@@ -136,7 +163,32 @@ async function saveSnapshot(s: NewSnapshot): Promise<'stored' | 'unchanged'> {
       },
     },
   });
-  return 'stored';
+}
+
+/**
+ * Deletes snapshots older than KEEP_DAYS (their rows go with them), but always keeps
+ * the newest snapshot of each dataset, so the app never runs out of data.
+ * Also deletes old runs that no longer have any snapshots.
+ */
+export async function deleteOldSnapshots() {
+  const cutoff = new Date(Date.now() - KEEP_DAYS * 24 * 60 * 60 * 1000);
+
+  const newest = await prisma.datasetSnapshot.findMany({
+    distinct: ['datasetKey', 'dateRange'],
+    orderBy: [{ datasetKey: 'asc' }, { dateRange: 'asc' }, { fetchedAt: 'desc' }],
+    select: { id: true },
+  });
+
+  const snapshots = await prisma.datasetSnapshot.deleteMany({
+    where: { fetchedAt: { lt: cutoff }, id: { notIn: newest.map((s) => s.id) } },
+  });
+  const runs = await prisma.ingestionRun.deleteMany({
+    where: { startedAt: { lt: cutoff }, snapshots: { none: {} } },
+  });
+
+  console.log(
+    `[cleanup] deleted ${snapshots.count} snapshots and ${runs.count} runs older than ${KEEP_DAYS} days`,
+  );
 }
 
 /**

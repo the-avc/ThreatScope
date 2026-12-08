@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { goTo } from '../../hooks/useView';
 import { formatDateTime, formatWindow } from '../../lib/format';
 import type { DateRange, Layer, SourceMeta } from '../../types/api';
@@ -84,6 +85,9 @@ export function Header(props: Props) {
 }
 
 export function SourceTimes({ meta }: { meta: SourceMeta }) {
+  const now = useMinuteClock();
+  const outOfDate = now - Date.parse(meta.fetchedAt) > 2 * freshForMs(meta);
+
   return (
     <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 font-mono text-[11px] text-slate-600 dark:text-slate-400">
       <dt>Data window</dt>
@@ -95,9 +99,33 @@ export function SourceTimes({ meta }: { meta: SourceMeta }) {
       <dt>Fetched</dt>
       <dd className="text-slate-800 dark:text-slate-200">
         <time dateTime={meta.fetchedAt}>{formatDateTime(meta.fetchedAt)}</time>
+        {outOfDate && (
+          <span
+            className="ml-2 rounded bg-amber-500/15 px-1 text-amber-700 dark:text-amber-300"
+            title="The data source couldn't be reached recently, so this may not be the newest data."
+          >
+            out of date
+          </span>
+        )}
       </dd>
     </dl>
   );
+}
+
+/** Same freshness limits as the server: 15 min for windows up to 14 days, 60 min for longer. */
+function freshForMs(meta: SourceMeta) {
+  const days = (Date.parse(meta.dateEnd) - Date.parse(meta.dateStart)) / 86_400_000;
+  return (days <= 14 ? 15 : 60) * 60_000;
+}
+
+/** The current time, updated every minute. */
+function useMinuteClock() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
 }
 
 function buttonClass(pressed: boolean) {

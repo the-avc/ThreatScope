@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { getLatestLocations } from '../db/queries.js';
+import { getLocations } from '../services/datasets.js';
 import { baseQuery, sendInvalidQuery, sendNoData, setCacheHeaders } from './query.js';
 
 const locationsQuery = baseQuery.extend({ role: z.enum(['origin', 'target']) });
@@ -13,7 +13,7 @@ locationsRouter.get('/', async (req, res) => {
   if (!query.success) return sendInvalidQuery(res, query.error);
 
   const { layer, role, range, limit } = query.data;
-  const dataset = await getLatestLocations(layer, role, range);
+  const dataset = await getLocations(layer, role, range);
   if (!dataset) return sendNoData(res);
 
   setCacheHeaders(res);

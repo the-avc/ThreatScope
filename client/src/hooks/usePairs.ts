@@ -4,8 +4,14 @@ import { useJson } from './useJson';
 
 export const DEFAULT_PAIR_LIMIT = 200;
 
+/** How often an open page asks the API for newer data. */
+const REFRESH_EVERY_MS = 2 * 60_000;
+
 export function usePairs(layer: Layer, range: DateRange) {
-  return useJson<PairsResponse>(apiUrl('/api/pairs', { layer, range, limit: DEFAULT_PAIR_LIMIT }));
+  return useJson<PairsResponse>(
+    apiUrl('/api/pairs', { layer, range, limit: DEFAULT_PAIR_LIMIT }),
+    REFRESH_EVERY_MS,
+  );
 }
 
 /** Origin and target rankings for a layer; only fetched while `enabled` (a country is open). */

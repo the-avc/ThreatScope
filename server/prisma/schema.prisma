@@ -11,11 +11,12 @@ datasource db {
   provider = "postgresql"
 }
 
-// One row each time `npm run ingest` runs.
+// One row per ingest run: manual (`npm run ingest`), daily, or on-demand (a visitor needed fresh data).
 model IngestionRun {
   id           Int               @id @default(autoincrement())
   startedAt    DateTime          @default(now())
   finishedAt   DateTime?
+  trigger      String            @default("manual") // "manual", "daily" or "on-demand"
   status       String // "running", "success", "partial" or "failed"
   errorSummary String?
   snapshots    DatasetSnapshot[]
@@ -46,11 +47,11 @@ model DatasetSnapshot {
   @@index([datasetKey, dateRange, fetchedAt])
 }
 
-// One origin → target row of a pairs snapshot.
+// One origin → target row of a pairs snapshot. Deleted together with its snapshot.
 model PairObservation {
   id         Int             @id @default(autoincrement())
   snapshotId Int
-  snapshot   DatasetSnapshot @relation(fields: [snapshotId], references: [id])
+  snapshot   DatasetSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
   rank       Int
   originCode String
   originName String
@@ -61,11 +62,11 @@ model PairObservation {
   @@index([snapshotId])
 }
 
-// One country row of an origins or targets snapshot.
+// One country row of an origins or targets snapshot. Deleted together with its snapshot.
 model LocationObservation {
   id         Int             @id @default(autoincrement())
   snapshotId Int
-  snapshot   DatasetSnapshot @relation(fields: [snapshotId], references: [id])
+  snapshot   DatasetSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
   role       String // "origin" or "target"
   rank       Int
   code       String

@@ -3,7 +3,7 @@
 A web app that visualises **Cloudflare Radar's aggregated DDoS attack data** on a 3D globe.
 Arcs show reported origin → target relationships between countries. They are **not** live traffic.
 
-> Status: v0.4 (database). Next: v0.5 (scheduled ingestion).
+> Status: v0.5 (data refresh). Next: v1.0 (ship it).
 
 ## What you see
 
@@ -44,7 +44,7 @@ cd server
 cp .env.example .env        # token, DATABASE_URL (port 6543) and DIRECT_URL (port 5432)
 npm install                 # also generates the Prisma client
 npm run db:deploy           # creates the tables (prisma migrate deploy)
-npm run ingest              # fetches all 36 datasets from Cloudflare into the database
+npm run ingest              # optional: fills the database now (the server also does it)
 npm run dev
 
 # client (port 5173), in a second terminal
@@ -81,28 +81,42 @@ measured in bytes and L7 in requests, so the two layers are never compared direc
 ### Where the data comes from
 
 ```text
-Cloudflare Radar ──(npm run ingest)──▶ Postgres (Supabase) ──▶ API ──▶ browser
+Cloudflare Radar ──▶ Postgres (Supabase) ──▶ API (keeps the newest data in memory) ──▶ browser
 ```
 
-- **Only the ingest script calls Cloudflare.** The API reads the newest stored data, so the app
-  keeps working when Cloudflare is unreachable.
-- One ingest run fetches 6 datasets × 6 date ranges = **36 calls**, 3 at a time, each with
-  Radar's maximum of 200 rows. A failed dataset is skipped; the others are still stored.
+Data is refreshed **when someone is using the site**, plus once a day:
+
+- **On demand.** Each request is answered from memory. If that dataset is older than 15 minutes
+  (1, 7 and 14 day ranges) or 60 minutes (30, 60 and 90 days), the server fetches just that
+  dataset from Cloudflare. It waits up to 3 seconds for it; if Cloudflare is slower, the visitor
+  gets the stored data now and the new data on the next request. With nobody visiting, nothing
+  is fetched.
+- **Daily.** Once a day the server refreshes all 36 datasets (6 datasets × 6 date ranges) and
+  deletes snapshots older than 7 days, always keeping the newest one of each dataset. This keeps
+  the data current and stops Supabase's free tier from pausing.
+- **In the browser**, an open page asks for newer data every 2 minutes (only while the tab is
+  visible). "Fetched" shows when the server last got the data from Cloudflare, and an
+  **out of date** marker appears if that is more than twice the limit above.
+- Every refresh is recorded in `IngestionRun` with its trigger (`on-demand`, `daily` or
+  `manual`). A failed dataset is skipped; the others are still stored. If Cloudflare is down,
+  the stored data keeps being served.
 - **Duplicates are skipped.** Each stored response gets a fingerprint (`contentHash`) of its rows,
   `lastUpdated` and date window. If the same fingerprint is already stored, nothing is saved.
-- Responses carry an `ETag`, so browsers get `304 Not Modified` when nothing changed.
+- Run only **one** server process: two would each run the daily refresh.
 
 ### Server files
 
-| File                      | What it does                                      |
-| ------------------------- | ------------------------------------------------- |
-| `prisma/schema.prisma`    | The database tables                               |
-| `src/db/prisma.ts`        | Connects to the database                          |
-| `src/db/queries.ts`       | Reads the newest data for the API routes          |
-| `src/ingestion/ingest.ts` | Fetches from Cloudflare and saves to the database |
-| `scripts/ingest.ts`       | `npm run ingest`: runs the ingestion once         |
-| `src/cloudflare/*`        | Cloudflare client, endpoints, response validation |
-| `src/routes/*`            | The API endpoints                                 |
+| File                       | What it does                                              |
+| -------------------------- | --------------------------------------------------------- |
+| `prisma/schema.prisma`     | The database tables                                       |
+| `src/db/prisma.ts`         | Connects to the database                                  |
+| `src/db/queries.ts`        | Reads the newest data for the API routes                  |
+| `src/ingestion/ingest.ts`  | Fetches from Cloudflare, saves, and deletes old snapshots |
+| `src/ingestion/daily.ts`   | The once-a-day full refresh                               |
+| `src/services/datasets.ts` | Keeps data in memory and refreshes it on demand           |
+| `scripts/ingest.ts`        | `npm run ingest`: runs the ingestion once                 |
+| `src/cloudflare/*`         | Cloudflare client, endpoints, response validation         |
+| `src/routes/*`             | The API endpoints                                         |
 
 ### Database tables
 

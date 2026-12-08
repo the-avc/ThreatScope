@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-08
+
+### Added
+
+- On-demand refresh: the API keeps the newest data in memory. When a requested dataset is older than 15 minutes (1d, 7d, 14d) or 60 minutes (30d, 60d, 90d), the server fetches just that dataset from Cloudflare and waits up to 3 seconds for it. Otherwise it serves the stored data. When nobody visits, nothing is fetched.
+- Daily refresh inside the API server: once a day it fetches all 36 datasets and deletes snapshots older than 7 days, always keeping the newest snapshot of each dataset. This also keeps Supabase's free tier from pausing.
+- `IngestionRun.trigger` column (`on-demand`, `daily` or `manual`). Deleting a snapshot also deletes its rows.
+- The client re-fetches pairs every 2 minutes while the tab is visible, and as soon as the visitor returns to the tab. The globe only redraws when the data actually changed.
+- An "out of date" marker next to "Fetched" in the header, shown when the data is more than twice its freshness limit old.
+
+### Changed
+
+- `meta.fetchedAt` is now the time the server last got the data from Cloudflare.
+- If nothing is stored for a dataset yet, the first request fetches it from Cloudflare.
+- `npm run ingest` also runs the 7-day cleanup.
+
+### Notes
+
+- This replaces PLAN.md's 15-minute `node-cron` worker. Redis is not used for now. Run a single server process, because two would each run the daily refresh.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

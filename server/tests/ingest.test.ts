@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { JOBS, contentHash } from '../src/ingestion/ingest.js';
+import { ALL_JOBS, contentHash } from '../src/ingestion/ingest.js';
 
-// ingest.ts imports the database client; these tests don't need a real one.
+// ingest.ts creates the database and Cloudflare clients; these tests don't need real ones.
 vi.mock('../src/db/prisma.js', () => ({ prisma: {} }));
+vi.mock('../src/config.js', () => ({ loadConfig: () => ({ CLOUDFLARE_API_TOKEN: 'test' }) }));
 
-describe('JOBS', () => {
+describe('ALL_JOBS', () => {
   it('covers 6 datasets × 6 date ranges', () => {
-    expect(JOBS).toHaveLength(36);
-    expect(JOBS).toContainEqual({ key: 'l7Pairs', range: '7d' });
-    expect(JOBS).toContainEqual({ key: 'l3Targets', range: '90d' });
+    expect(ALL_JOBS).toHaveLength(36);
+    expect(ALL_JOBS).toContainEqual({ key: 'l7Pairs', range: '7d' });
+    expect(ALL_JOBS).toContainEqual({ key: 'l3Targets', range: '90d' });
   });
 });
 

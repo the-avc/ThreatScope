@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { parseLocations, parsePairs } from '../src/cloudflare/parsers.js';
 import { getLatestLocations, getLatestPairs, getStatus } from '../src/db/queries.js';
+import { runIngestion } from '../src/ingestion/ingest.js';
+import { clearMemory } from '../src/services/datasets.js';
 import type { Layer, LocationRole } from '../src/types/models.js';
 import { fixture } from './helpers.js';
 
@@ -12,13 +14,24 @@ vi.mock('../src/db/queries.js', () => ({
   getLatestLocations: vi.fn(),
   getStatus: vi.fn(),
 }));
+// ...and Cloudflare refreshes (tested in datasets.test.ts).
+vi.mock('../src/ingestion/ingest.js', () => ({ runIngestion: vi.fn() }));
 
 const CLIENT_ORIGIN = 'http://localhost:5173';
-const FETCHED_AT = '2026-12-08T10:00:00.000Z';
+// Fresh data (fetched just now), so requests don't start a Cloudflare refresh.
+const FETCHED_AT = new Date().toISOString();
 const app = createApp(CLIENT_ORIGIN);
 
 /** By default the "database" answers with the saved real Cloudflare responses. */
 beforeEach(() => {
+  clearMemory();
+  vi.mocked(runIngestion).mockResolvedValue({
+    runId: 1,
+    status: 'success',
+    stored: 0,
+    unchanged: 1,
+    failed: 0,
+  });
   vi.mocked(getLatestPairs).mockImplementation(async (layer: Layer) =>
     parsePairs(fixture(layer === 'L3' ? 'l3Pairs' : 'l7Pairs'), layer, FETCHED_AT),
   );
@@ -85,15 +98,15 @@ describe('GET /api/pairs', () => {
     expect(getLatestPairs).not.toHaveBeenCalled();
   });
 
-  it('returns 503 when nothing has been stored yet', async () => {
-    vi.mocked(getLatestPairs).mockResolvedValueOnce(null);
+  it('returns 503 when nothing is stored and Cloudflare had nothing either', async () => {
+    vi.mocked(getLatestPairs).mockResolvedValue(null);
     const res = await request(app).get('/api/pairs?layer=L7');
     expect(res.status).toBe(503);
     expect(res.body).toEqual({ error: 'No data stored yet. Please try again later.' });
   });
 
   it('returns 500 without details when the database fails', async () => {
-    vi.mocked(getLatestPairs).mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    vi.mocked(getLatestPairs).mockRejectedValue(new Error('connect ECONNREFUSED'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await request(app).get('/api/pairs?layer=L7');
     expect(res.status).toBe(500);
