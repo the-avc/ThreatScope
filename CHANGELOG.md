@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 
 - Table page: a sticky top bar with a clear "Back to globe" button (Esc also goes back) and the theme switch. Column titles stay visible while scrolling, whole rows are clickable, and "Show on globe" appears on hover or focus. On phones the table fits the screen without sideways scrolling.
-- Calmer typography: sentence-case labels instead of letter-spaced capitals, with mono kept only for numbers. Panels, buttons and focus rings share one style (`src/lib/ui.ts`).
+- Calmer typography: sentence-case labels instead of letter-spaced capitals, with mono kept only for numbers. Panels, buttons and focus rings share one style (`src/lib/utils.ts`).
 - Globe controls use on/off switches. The detail panel no longer repeats information: a pair shows its title, rank, value and meaning, and a country shows its ranks and its incoming and outgoing pairs.
 - Selecting a pair or a country now filters the globe to just its arcs, rings and dots, instead of dimming everything else. The remaining arcs keep exactly the default look. Selecting a pair also flies the camera to the arc.
 - Light theme: the globe page has a soft blue-grey vignette instead of a flat background.
@@ -25,6 +25,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `npm start` and `npm run ingest` no longer need a `server/.env` file, so hosts such as Render can provide the variables directly.
 - README: architecture diagram, shorter setup, deployment settings (Render and Vercel), data caveats and known limitations.
 - `.gitignore` also ignores `.vercel/` and `coverage/`.
+- Hand cursor on everything clickable (buttons, links, the date-range menu, the speed slider), "not allowed" on disabled controls, and a grab / grabbing hand on the globe so it is clear it can be dragged.
+
+### Removed
+
+- Prettier (config files, the `format` scripts and the dev dependency in both packages). Code is formatted by the editor; ESLint still checks it.
+- `docs/sample-responses/` (identical copies of `server/tests/fixtures/`, plus an old fetch record) and the one-off `npm run fetch-samples` script that wrote them. `docs/data-dictionary.md` stays and now points at the fixtures.
+- Client code restructured into fewer, plainer files (26 → 14): `types.ts`, `lib/utils.ts`, `lib/hooks.ts` and `lib/theme.ts`, a flat `components/` folder and `pages/TablePage.tsx`. Tiny one-use files were folded into the files that use them, unused types were removed, and "Table view" / "Back to globe" are now plain links. No visible change.
+- Server code restructured the same way (17 source files → 8), in the style of a classic Express app: `server.ts`, `routes/attack-routes.ts`, `controllers/attack-controllers.ts`, and `lib/` with `db.ts`, `cloudflare.ts`, `ingest.ts` and `data.ts`. Environment and query checks are plain `if` statements (Zod is kept only for checking Cloudflare's answers), and the Cloudflare client is one plain function with the same retry rules. API responses are unchanged, except that a 400 now gives `details` as one sentence. Tests now fake `fetch` and the Prisma client.
 
 ## [0.5.0] - 2026-12-08
 

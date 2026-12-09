@@ -1,4 +1,4 @@
-import type { Layer } from '../types/api';
+import type { Layer } from '../types';
 
 export type Theme = 'dark' | 'light';
 

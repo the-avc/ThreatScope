@@ -1,7 +1,8 @@
 # Data dictionary: Cloudflare Radar attack endpoints
 
-Built from real responses saved in [`sample-responses/`](sample-responses/), fetched on
-2026-12-07 at about 14:55 UTC with `npm run fetch-samples` in `server/`.
+Built from real responses fetched on 2026-12-07 at about 14:55 UTC (25 rows per endpoint).
+Those responses are kept as test fixtures in
+[`server/tests/fixtures/`](../server/tests/fixtures/).
 
 Request used for every endpoint:
 

@@ -1,28 +1,40 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../src/app.js';
-import { parseLocations, parsePairs } from '../src/cloudflare/parsers.js';
-import { getLatestLocations, getLatestPairs, getStatus } from '../src/db/queries.js';
-import { runIngestion } from '../src/ingestion/ingest.js';
-import { clearMemory } from '../src/services/datasets.js';
-import type { Layer, LocationRole } from '../src/types/models.js';
-import { fixture } from './helpers.js';
+import { DATASETS, parseLocations, parsePairs, type DatasetKey } from '../src/lib/cloudflare.js';
+import { clearMemory } from '../src/lib/data.js';
+import { runIngestion } from '../src/lib/ingest.js';
+import { app } from '../src/server.js';
+import { fixture, snapshotRow } from './helpers.js';
 
-// Replace the database queries with fakes, so the tests don't need a database.
-vi.mock('../src/db/queries.js', () => ({
-  getLatestPairs: vi.fn(),
-  getLatestLocations: vi.fn(),
-  getStatus: vi.fn(),
+// Fake database, so the tests don't need one
+const db = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+  lastRun: vi.fn(),
 }));
-// ...and Cloudflare refreshes (tested in datasets.test.ts).
-vi.mock('../src/ingestion/ingest.js', () => ({ runIngestion: vi.fn() }));
+vi.mock('../src/lib/db.js', () => ({
+  prisma: {
+    datasetSnapshot: { findFirst: db.findFirst, findMany: db.findMany },
+    ingestionRun: { findFirst: db.lastRun },
+  },
+}));
+// ...and fake Cloudflare refreshes (tested in data.test.ts)
+vi.mock('../src/lib/ingest.js', () => ({ runIngestion: vi.fn(), startDailyRefresh: vi.fn() }));
 
 const CLIENT_ORIGIN = 'http://localhost:5173';
-// Fresh data (fetched just now), so requests don't start a Cloudflare refresh.
+// Fresh data (fetched just now), so requests don't start a Cloudflare refresh
 const FETCHED_AT = new Date().toISOString();
-const app = createApp(CLIENT_ORIGIN);
 
-/** By default the "database" answers with the saved real Cloudflare responses. */
+// The "database" answers with the saved real Cloudflare responses
+function storedSnapshot(args: { where: { datasetKey: DatasetKey } }) {
+  const key = args.where.datasetKey;
+  const { layer, role } = DATASETS[key];
+  const dataset = role
+    ? parseLocations(fixture(key), layer, role, FETCHED_AT)
+    : parsePairs(fixture(key), layer, FETCHED_AT);
+  return snapshotRow(dataset);
+}
+
 beforeEach(() => {
   clearMemory();
   vi.mocked(runIngestion).mockResolvedValue({
@@ -32,13 +44,7 @@ beforeEach(() => {
     unchanged: 1,
     failed: 0,
   });
-  vi.mocked(getLatestPairs).mockImplementation(async (layer: Layer) =>
-    parsePairs(fixture(layer === 'L3' ? 'l3Pairs' : 'l7Pairs'), layer, FETCHED_AT),
-  );
-  vi.mocked(getLatestLocations).mockImplementation(async (layer: Layer, role: LocationRole) => {
-    const name = `${layer.toLowerCase()}${role === 'origin' ? 'Origins' : 'Targets'}`;
-    return parseLocations(fixture(name), layer, role, FETCHED_AT);
-  });
+  db.findFirst.mockReset().mockImplementation(async (args) => storedSnapshot(args));
 });
 
 describe('GET /api/health', () => {
@@ -57,17 +63,19 @@ describe('GET /api/pairs', () => {
     expect(res.headers['access-control-allow-origin']).toBe(CLIENT_ORIGIN);
     expect(res.headers['cache-control']).toBe('public, max-age=60');
     expect(res.body.meta).toMatchObject({
-      dateStart: '2026-11-30T14:00:00Z',
+      dateStart: '2026-11-30T14:00:00.000Z',
       normalization: 'PERCENTAGE',
       units: [{ name: '*', value: 'requests' }],
       fetchedAt: FETCHED_AT,
     });
     expect(res.body.data[0]).toMatchObject({ layer: 'L7', originCode: 'US', rank: 1 });
     expect(typeof res.body.data[0].value).toBe('number');
-    expect(getLatestPairs).toHaveBeenCalledWith('L7', '7d'); // default range
+    expect(db.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { datasetKey: 'l7Pairs', dateRange: '7d' } }), // default range
+    );
   });
 
-  it('slices to the requested limit', async () => {
+  it('cuts the list to the requested limit', async () => {
     const res = await request(app).get('/api/pairs?layer=L3&limit=5');
     expect(res.body.data.map((p: { rank: number }) => p.rank)).toEqual([1, 2, 3, 4, 5]);
   });
@@ -80,7 +88,9 @@ describe('GET /api/pairs', () => {
 
   it('reads the chosen range', async () => {
     await request(app).get('/api/pairs?layer=L3&range=90d');
-    expect(getLatestPairs).toHaveBeenCalledWith('L3', '90d');
+    expect(db.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { datasetKey: 'l3Pairs', dateRange: '90d' } }),
+    );
   });
 
   it.each([
@@ -91,22 +101,21 @@ describe('GET /api/pairs', () => {
     ['zero limit', 'layer=L7&limit=0'],
     ['non-numeric limit', 'layer=L7&limit=abc'],
   ])('rejects %s with 400', async (_label, qs) => {
-    vi.mocked(getLatestPairs).mockClear();
     const res = await request(app).get(`/api/pairs?${qs}`);
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Invalid query');
-    expect(getLatestPairs).not.toHaveBeenCalled();
+    expect(db.findFirst).not.toHaveBeenCalled();
   });
 
   it('returns 503 when nothing is stored and Cloudflare had nothing either', async () => {
-    vi.mocked(getLatestPairs).mockResolvedValue(null);
+    db.findFirst.mockResolvedValue(null);
     const res = await request(app).get('/api/pairs?layer=L7');
     expect(res.status).toBe(503);
     expect(res.body).toEqual({ error: 'No data stored yet. Please try again later.' });
   });
 
   it('returns 500 without details when the database fails', async () => {
-    vi.mocked(getLatestPairs).mockRejectedValue(new Error('connect ECONNREFUSED'));
+    db.findFirst.mockRejectedValue(new Error('connect ECONNREFUSED'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await request(app).get('/api/pairs?layer=L7');
     expect(res.status).toBe(500);
@@ -124,16 +133,18 @@ describe('GET /api/pairs', () => {
 
 describe('GET /api/locations', () => {
   it.each([
-    ['L3', 'origin', 'bytes'],
-    ['L3', 'target', 'bytes'],
-    ['L7', 'origin', 'requests'],
-    ['L7', 'target', 'requests'],
-  ])('returns %s %s locations', async (layer, role, unit) => {
+    ['L3', 'origin', 'bytes', 'l3Origins'],
+    ['L3', 'target', 'bytes', 'l3Targets'],
+    ['L7', 'origin', 'requests', 'l7Origins'],
+    ['L7', 'target', 'requests', 'l7Targets'],
+  ])('returns %s %s locations', async (layer, role, unit, key) => {
     const res = await request(app).get(`/api/locations?layer=${layer}&role=${role}`);
     expect(res.status).toBe(200);
     expect(res.body.data[0]).toMatchObject({ layer, role, rank: 1 });
     expect(res.body.meta.units[0].value).toBe(unit);
-    expect(getLatestLocations).toHaveBeenCalledWith(layer, role, '7d');
+    expect(db.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { datasetKey: key, dateRange: '7d' } }),
+    );
   });
 
   it('requires a valid role', async () => {
@@ -144,7 +155,8 @@ describe('GET /api/locations', () => {
 
 describe('GET /api/status', () => {
   it('returns the last run and the stored datasets', async () => {
-    vi.mocked(getStatus).mockResolvedValueOnce({ lastRun: null, datasets: [] });
+    db.lastRun.mockResolvedValueOnce(null);
+    db.findMany.mockResolvedValueOnce([]);
     const res = await request(app).get('/api/status');
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-cache');

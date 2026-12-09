@@ -1,10 +1,30 @@
 @import 'tailwindcss';
 
-/* Theme is driven by the `dark` class on <html> (see usePreferences.ts). */
+/* Theme is driven by the `dark` class on <html> (see useTheme in lib/hooks.ts). */
 @custom-variant dark (&:where(.dark, .dark *));
 
 body {
   @apply bg-slate-100 text-slate-800 antialiased dark:bg-[#05080f] dark:text-slate-200;
+}
+
+/* Hand cursor on everything clickable (Tailwind v4 gives buttons the normal arrow).
+   Disabled controls keep their "not allowed" cursor. */
+@layer base {
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  input[type='range']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* The globe can be dragged to spin it. Countries, arcs and dots switch to a hand on hover
+   (globe.gl sets that on the canvas). */
+.globe-area {
+  cursor: grab;
+}
+.globe-area:active {
+  cursor: grabbing;
 }
 
 /* Globe page background. Light theme: bright behind the globe, fading to a cool blue-grey at

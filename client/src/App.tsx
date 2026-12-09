@@ -1,28 +1,35 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ThreatGlobe } from './components/globe/ThreatGlobe';
-import { Header } from './components/layout/Header';
-import { Legend } from './components/layout/Legend';
-import { ThemeToggle } from './components/layout/ThemeToggle';
-import { DetailPanel } from './components/panels/DetailPanel';
-import { TablePage } from './components/table/TablePage';
-import { useGeoData } from './hooks/useGeoData';
-import { useLocations, usePairs } from './hooks/usePairs';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { DetailPanel } from './components/DetailPanel';
+import { Header, ThemeToggle } from './components/Header';
+import { Legend } from './components/Legend';
+import { ThreatGlobe } from './components/ThreatGlobe';
 import {
+  useJson,
+  useLocations,
+  usePairs,
   usePrefersReducedMotion,
   useStoredFlag,
   useStoredNumber,
   useTheme,
-} from './hooks/usePreferences';
-import { goTo, useView } from './hooks/useView';
+} from './lib/hooks';
 import { PALETTES } from './lib/theme';
-import { panel, secondaryButton } from './lib/ui';
-import type { DateRange, Layer } from './types/api';
-import type { Selection } from './types/ui';
+import { panel, secondaryButton } from './lib/utils';
+import { TablePage } from './pages/TablePage';
+import type { Centroids, CountryCollection, DateRange, Layer, Selection } from './types';
+
+// Which page to show comes from the URL hash (#/table), so pages can be linked and Back works
+function subscribeToHash(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+}
+const showGlobe = () => (window.location.hash = '#/');
 
 export default function App() {
   const [theme, setTheme] = useTheme();
   const reducedMotion = usePrefersReducedMotion();
-  const view = useView();
+  const view = useSyncExternalStore(subscribeToHash, () =>
+    window.location.hash === '#/table' ? 'table' : 'globe',
+  );
 
   const [layer, setLayer] = useState<Layer>('L7');
   const [range, setRange] = useState<DateRange>('7d');
@@ -34,7 +41,9 @@ export default function App() {
   const [speed, setSpeed] = useStoredNumber('threatscope:speed', 1, 0.25, 2);
 
   const pairs = usePairs(layer, range);
-  const { countries, centroids } = useGeoData();
+  // Country shapes and label points (Natural Earth, in /public)
+  const countries = useJson<CountryCollection>('/countries-110m.geojson');
+  const centroids = useJson<Centroids>('/country-centroids.json');
   const { origins, targets } = useLocations(layer, range, selection?.kind === 'country');
 
   const palette = PALETTES[theme];
@@ -62,7 +71,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (document.querySelector('dialog[open]')) return; // Esc closes the dialog only
-      if (view === 'table') goTo('globe');
+      if (view === 'table') showGlobe();
       else setSelection(null);
     };
     window.addEventListener('keydown', onKey);
@@ -95,7 +104,7 @@ export default function App() {
           onRefreshData={pairs.retry}
           onSelect={(s) => {
             select(s);
-            goTo('globe');
+            showGlobe();
           }}
           themeToggle={themeToggle}
         />

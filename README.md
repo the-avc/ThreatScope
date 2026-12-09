@@ -49,7 +49,7 @@ flowchart LR
 | --------- | ----------------------------------------------------------------------- |
 | `client/` | React + Vite + TypeScript + Tailwind front end                          |
 | `server/` | Node.js + Express + TypeScript API, Prisma schema and the ingest script |
-| `docs/`   | Data dictionary and saved sample responses                              |
+| `docs/`   | Data dictionary: what each Cloudflare field means and what we found     |
 
 ## Requirements
 
@@ -85,7 +85,6 @@ Other commands (in `server/`):
 ```bash
 npm test                    # Vitest + Supertest (Cloudflare and the database are mocked)
 npm run ingest              # fetch all 36 datasets now, instead of waiting for the daily run
-npm run fetch-samples       # save raw responses from all six Radar endpoints to docs/sample-responses/
 ```
 
 GitHub Actions (`.github/workflows/ci.yml`) runs lint, typecheck and tests for the server, and
@@ -113,9 +112,9 @@ The browser only talks to this API. It never calls Cloudflare directly.
 | `GET /api/locations` | as `/api/pairs`, plus `role=origin\|target` (required)                                                                                                          | `{ meta, data: LocationObservation[] }` |
 | `GET /api/status`    | none                                                                                                                                                            | `{ lastRun, datasets[] }`               |
 
-`meta` carries the source's date window, `lastUpdated`, `normalization`, `units`, and the time our
-ingest stored the data (`fetchedAt`). Before anything is stored for a
-dataset, the API answers `503`. Values are **percentage shares** of the layer's total. L3 is
+`meta` carries the source's date window, `lastUpdated`, `normalization`, `units`, and when the
+server last got the data from Cloudflare (`fetchedAt`). If nothing is stored for a dataset and
+Cloudflare can't be reached, the API answers `503`. A bad query gets `400` with a short reason. Values are **percentage shares** of the layer's total. L3 is
 measured in bytes and L7 in requests, so the two layers are never compared directly.
 
 ### Where the data comes from
@@ -144,25 +143,39 @@ Data is refreshed **when someone is using the site**, plus once a day:
   `lastUpdated` and date window. If the same fingerprint is already stored, nothing is saved.
 - Run only **one** server process: two would each run the daily refresh.
 
+### Client files
+
+| File                      | What it does                                                            |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `src/App.tsx`             | The globe page, which page to show (`#/table`), loading the map data    |
+| `src/pages/TablePage.tsx` | The table page with all pairs                                           |
+| `src/components/`         | ThreatGlobe, Header (with the controls), DetailPanel, AboutData, Legend |
+| `src/lib/hooks.ts`        | Fetching from the API, auto-refresh, and remembered settings            |
+| `src/lib/utils.ts`        | Formatting, layer wording, freshness checks, shared button styles       |
+| `src/lib/theme.ts`        | Globe colours for the dark and light themes                             |
+| `src/types.ts`            | API data shapes (a copy of the server's `src/types.ts`)                 |
+| `public/`                 | Country outlines and label points (Natural Earth)                       |
+
 ### Server files
 
-| File                       | What it does                                              |
-| -------------------------- | --------------------------------------------------------- |
-| `prisma/schema.prisma`     | The database tables                                       |
-| `src/db/prisma.ts`         | Connects to the database                                  |
-| `src/db/queries.ts`        | Reads the newest data for the API routes                  |
-| `src/ingestion/ingest.ts`  | Fetches from Cloudflare, saves, and deletes old snapshots |
-| `src/ingestion/daily.ts`   | The once-a-day full refresh                               |
-| `src/services/datasets.ts` | Keeps data in memory and refreshes it on demand           |
-| `scripts/ingest.ts`        | `npm run ingest`: runs the ingestion once                 |
-| `src/cloudflare/*`         | Cloudflare client, endpoints, response validation         |
-| `src/routes/*`             | The API endpoints                                         |
+| File                                    | What it does                                                  |
+| --------------------------------------- | ------------------------------------------------------------- |
+| `src/server.ts`                         | Starts Express: CORS, routes, checks the env variables        |
+| `src/routes/attack-routes.ts`           | The API paths (`/api/pairs`, `/api/locations`, `/api/status`) |
+| `src/controllers/attack-controllers.ts` | Checks the query and sends the answer                         |
+| `src/lib/data.ts`                       | Keeps data in memory and refreshes it on demand               |
+| `src/lib/ingest.ts`                     | Fetches from Cloudflare, saves, cleans up, and the daily run  |
+| `src/lib/cloudflare.ts`                 | Calls Cloudflare Radar and checks its answers                 |
+| `src/lib/db.ts`                         | The database client (Prisma)                                  |
+| `src/types.ts`                          | Our data shapes                                               |
+| `prisma/schema.prisma`                  | The database tables                                           |
+| `scripts/ingest.ts`                     | `npm run ingest`: runs the ingestion once                     |
 
 ### Database tables
 
 | Table                 | One row per                                               |
 | --------------------- | --------------------------------------------------------- |
-| `IngestionRun`        | `npm run ingest` run, with its status and any errors      |
+| `IngestionRun`        | refresh run (manual, daily or on-demand), with its status |
 | `DatasetSnapshot`     | stored Cloudflare response (one dataset + one date range) |
 | `PairObservation`     | origin → target row of a pairs snapshot                   |
 | `LocationObservation` | country row of an origins or targets snapshot             |
