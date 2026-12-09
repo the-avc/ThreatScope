@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Speed slider in the globe controls (0.25× to 2×) for the laser streaks and target rings. The choice is remembered in the browser, and the slider is disabled while Animate is off.
 - A collapsible "Display settings" section holds Rotate, Animate, Glow and Speed. It is closed by default, and its open or closed state is remembered. "Reset view" and "Table view" stay visible.
+- "About the data" button in the title card (top left; just an ⓘ icon on phones). It opens a methodology dialog covering what the arcs and values mean, why this isn't live traffic, L3 vs L7, Tor and unknown origins, how fresh the data is, its limits, and the data sources. Esc, the Close button or a click outside closes it.
+- GitHub Actions CI (`.github/workflows/ci.yml`): server lint, typecheck and tests, plus client lint and production build, on every push and pull request. No secrets needed.
 
 ### Changed
 
@@ -20,6 +22,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - All times are shown in IST (Asia/Kolkata), and the data window shows times as well as dates.
 - Fresher data on screen: when the server answers with old data (it is fetching newer data from Cloudflare), the page asks again after 5, 10, 20 and 40 seconds and shows "updating…". "out of date" with a Refresh button appears only if newer data still hasn't arrived. Background refreshes skip the browser cache (unchanged data is a cheap 304).
 - Phones: the controls fold behind a "Controls" button, details open as a bottom sheet, the legend is shorter (and still carries the data attribution), and the globe starts zoomed out so it fits the screen.
+- `npm start` and `npm run ingest` no longer need a `server/.env` file, so hosts such as Render can provide the variables directly.
+- README: architecture diagram, shorter setup, deployment settings (Render and Vercel), data caveats and known limitations.
+- `.gitignore` also ignores `.vercel/` and `coverage/`.
 
 ## [0.5.0] - 2026-12-08
 

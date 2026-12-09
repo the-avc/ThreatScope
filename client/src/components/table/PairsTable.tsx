@@ -53,7 +53,7 @@ export function PairsTable({
             value is a share {valueCaption(meta, layer)} (unit: {unitOf(meta)}).
           </caption>
           {/* The column titles stay visible under the sticky page header (69px tall) while scrolling. */}
-          <thead className="text-xs text-slate-600 sm:sticky sm:top-[69px] sm:z-10 dark:text-slate-400">
+          <thead className="text-xs text-slate-600 sm:sticky sm:top-17.25 sm:z-10 dark:text-slate-400">
             <tr>
               <th
                 scope="col"

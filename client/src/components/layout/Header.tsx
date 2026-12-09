@@ -5,6 +5,7 @@ import { formatDateTime, formatWindow } from '../../lib/format';
 import { isOutOfDate, isStale } from '../../lib/freshness';
 import { panel, secondaryButton } from '../../lib/ui';
 import type { DateRange, Layer, SourceMeta } from '../../types/api';
+import { AboutData } from './AboutData';
 import { LayerSwitch, RangeSelect } from './Controls';
 
 interface Props {
@@ -47,15 +48,18 @@ export function Header(props: Props) {
               Where DDoS attacks come from and go to, by country
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setControlsOpen((o) => !o)}
-            aria-expanded={controlsOpen}
-            aria-controls="globe-controls"
-            className={`${secondaryButton} shrink-0 sm:hidden`}
-          >
-            {controlsOpen ? 'Close' : 'Controls'}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <AboutData />
+            <button
+              type="button"
+              onClick={() => setControlsOpen((o) => !o)}
+              aria-expanded={controlsOpen}
+              aria-controls="globe-controls"
+              className={`${secondaryButton} sm:hidden`}
+            >
+              {controlsOpen ? 'Close' : 'Controls'}
+            </button>
+          </div>
         </div>
         {meta && (
           <SourceTimes meta={meta} checking={props.dataChecking} onRefresh={props.onRefreshData} />

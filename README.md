@@ -3,7 +3,9 @@
 A web app that visualises **Cloudflare Radar's aggregated DDoS attack data** on a 3D globe.
 Arcs show reported origin → target relationships between countries. They are **not** live traffic.
 
-> Status: v0.5 (data refresh). Next: v1.0 (ship it).
+**Live:** _link added after deployment_
+
+<!-- GIF of the app goes here after deployment: ![ThreatScope demo](docs/demo.gif) -->
 
 ## What you see
 
@@ -18,7 +20,28 @@ Arcs show reported origin → target relationships between countries. They are *
 - **Tor (`T1`) and unknown (`XX`)** origins have no geography. They are drawn in grey from a
   labelled placeholder point in Antarctica.
 - Click a country or an arc for details. Every pair is also listed in an accessible table on a
-  separate view (`View all pairs as a table`, or `#/table`).
+  separate view (**Table view**, or `#/table`).
+- **About the data** (the ⓘ button in the title card) explains what the arcs and values mean, how fresh the data
+  is, and its limits.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  CF[Cloudflare Radar API] -->|on demand + once a day| API
+  subgraph Render
+    API[Express API<br/>newest data kept in memory]
+  end
+  API <-->|Prisma| DB[(Postgres on Supabase)]
+  subgraph Vercel
+    WEB[React + Vite site<br/>3D globe and table]
+  end
+  WEB -->|/api/pairs, /api/locations| API
+```
+
+- The browser only talks to our API. The Cloudflare token stays on the server.
+- The API answers from memory, refreshes a dataset from Cloudflare when it gets old, and stores
+  every new version in Postgres. If Cloudflare is down, stored data is still served.
 
 ## Structure
 
@@ -38,29 +61,46 @@ Arcs show reported origin → target relationships between countries. They are *
 
 ## Running locally
 
-```bash
-# server (port 4000)
-cd server
-cp .env.example .env        # token, DATABASE_URL (port 6543) and DIRECT_URL (port 5432)
-npm install                 # also generates the Prisma client
-npm run db:deploy           # creates the tables (prisma migrate deploy)
-npm run ingest              # optional: fills the database now (the server also does it)
-npm run dev
+Server (port 4000), four commands:
 
-# client (port 5173), in a second terminal
+```bash
+cd server
+cp .env.example .env        # then fill in the token, DATABASE_URL and DIRECT_URL
+npm install                 # also generates the Prisma client
+npm run db:deploy           # creates the tables
+npm run dev
+```
+
+Client (port 5173), three commands in a second terminal, then open http://localhost:5173:
+
+```bash
 cd client
 cp .env.example .env
 npm install
 npm run dev
 ```
 
-Fetch fresh raw samples from all six Radar endpoints:
+Other commands (in `server/`):
 
 ```bash
-cd server
-npm run fetch-samples       # writes docs/sample-responses/*.json
 npm test                    # Vitest + Supertest (Cloudflare and the database are mocked)
+npm run ingest              # fetch all 36 datasets now, instead of waiting for the daily run
+npm run fetch-samples       # save raw responses from all six Radar endpoints to docs/sample-responses/
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs lint, typecheck and tests for the server, and
+lint plus a production build for the client, on every push. It needs no secrets.
+
+## Deployment
+
+| Part     | Host     | Settings                                                                                                                                                                                                                          |
+| -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API      | Render   | Root `server`, build `npm ci --include=dev`, start `npm start`, health check `/api/health`. Variables: `CLOUDFLARE_API_TOKEN`, `DATABASE_URL`, `DIRECT_URL`, `CLIENT_ORIGIN` (the site URL, no trailing slash), `NODE_VERSION=22` |
+| Site     | Vercel   | Root `client`, framework Vite. Variable: `VITE_API_URL` (the API URL, no trailing slash)                                                                                                                                          |
+| Database | Supabase | Run `npm run db:deploy` from your machine when the schema changes                                                                                                                                                                 |
+
+Both hosts redeploy on every push to `main`. Never put the token or database URLs in Vercel:
+`VITE_` variables end up in the public JavaScript.
 
 ## API
 
@@ -133,6 +173,30 @@ To browse the data, use Supabase's **Table Editor** or `npm run db:studio`. Afte
 Row Level Security is turned on for every table (with no rules), which blocks Supabase's public
 REST API. The server isn't affected because it connects as the database owner. The connection is
 encrypted, but the certificate isn't verified yet.
+
+## Data caveats
+
+- **Not live traffic.** Every view is a total over a rolling period (1 to 90 days). The moving
+  streaks show direction only.
+- **Shares, not counts.** Values are each pair's percentage of the attack traffic Cloudflare
+  reported for that layer and period. L3 (bytes) and L7 (requests) can't be compared.
+- **Cloudflare's view only.** Only attacks Cloudflare saw and mitigated are included.
+- **What "origin" means differs by layer.** L3 uses the country of the Cloudflare data center that
+  received the traffic (source IPs can be spoofed). L7 uses the country the source IPs geolocate
+  to. Neither identifies an attacker.
+- **Target is a billing country**, not necessarily where the attacked servers are.
+- Cloudflare sometimes changes values without changing `lastUpdated` (see
+  [the data dictionary](docs/data-dictionary.md), section 7). Both versions are stored.
+
+## Known limitations
+
+- **Cold start:** on Render's free tier the API sleeps after 15 minutes without visitors, so the
+  first visit after that waits up to about a minute.
+- **Supabase free tier** pauses a project after about 7 days without database activity.
+- **One server process only.** Two would each run the daily refresh and keep separate memory.
+- **Country level only.** There are no cities, networks or individual attacks.
+- **Up to the top 200 pairs** per layer and period, which is Radar's maximum.
+- The database certificate isn't verified (the connection is still encrypted).
 
 ## Data attribution
 

@@ -61,6 +61,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (document.querySelector('dialog[open]')) return; // Esc closes the dialog only
       if (view === 'table') goTo('globe');
       else setSelection(null);
     };
