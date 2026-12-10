@@ -1,9 +1,14 @@
-// Our own data shapes (the client has a copy in client/src/types.ts: keep the two in step)
+// Our own data shapes: what the API sends to the website.
+// The client has a copy in client/src/types.ts: keep the two in step.
+//
+// `type X = 'a' | 'b'` means "a string that is exactly 'a' or 'b'".
+// `interface` describes the fields an object has (`?` would mean "may be missing").
 
-export type Layer = 'L3' | 'L7';
-export type Role = 'origin' | 'target';
-export type DateRange = '1d' | '7d' | '14d' | '30d' | '60d' | '90d';
+export type Layer = "L3" | "L7";
+export type Role = "origin" | "target";
+export type DateRange = "1d" | "7d" | "14d" | "30d" | "60d" | "90d";
 
+// One arc on the globe: attacks from one country to another
 export interface PairObservation {
   layer: Layer;
   originCode: string; // 2-letter country code, or Cloudflare's "T1" (Tor) / "XX" (unknown)
@@ -14,6 +19,7 @@ export interface PairObservation {
   rank: number; // 1 = biggest
 }
 
+// One country in a top-origins or top-targets list
 export interface LocationObservation {
   layer: Layer;
   role: Role;
@@ -23,6 +29,7 @@ export interface LocationObservation {
   rank: number;
 }
 
+// Information about where a dataset came from (sent as `meta` next to the rows)
 export interface SourceMeta {
   dateStart: string; // start of Cloudflare's data window
   dateEnd: string; // end of Cloudflare's data window
@@ -33,6 +40,7 @@ export interface SourceMeta {
   fetchedAt: string; // when WE got it from Cloudflare
 }
 
+// What /api/pairs and /api/locations answer with: { meta, data: [...rows] }
 export interface PairsData {
   meta: SourceMeta;
   data: PairObservation[];

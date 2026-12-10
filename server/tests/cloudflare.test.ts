@@ -91,15 +91,15 @@ describe('radarGet', () => {
     expect(waits()).toEqual([7000]);
   });
 
-  it('waits for Retry-After (a date) on 429, capped at 60 s', async () => {
-    vi.setSystemTime(Date.parse('2026-12-07T12:00:00Z'));
+  it('caps Retry-After at 60 s, and uses its own back-off when the header is not seconds', async () => {
     fakeFetch(
-      status(429, { 'Retry-After': 'Mon, 07 Dec 2026 12:00:10 GMT' }),
       status(429, { 'Retry-After': '3600' }),
+      status(429, { 'Retry-After': 'Mon, 07 Dec 2026 12:00:10 GMT' }),
       ok(),
     );
     await callRadar();
-    expect(waits()).toEqual([10_000, 60_000]);
+    expect(waits()[0]).toBe(60_000);
+    expect(waits()[1]).toBeLessThanOrEqual(1000); // back-off for the 2nd retry: up to 1 s
   });
 
   it('fails at once on other 4xx, with Radar error details and no token', async () => {

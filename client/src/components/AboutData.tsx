@@ -1,9 +1,11 @@
-import { useRef } from 'react';
-import { LAYER_INFO, secondaryButton } from '../lib/utils';
+import { useRef } from "react";
+import { LAYERS, LAYER_INFO, secondaryButton } from "../lib/utils";
 
-// "About the data" link plus the methodology dialog it opens.
-// Uses the browser's <dialog>, which handles focus, Esc and the dimmed backdrop.
+// The "About the data" button, plus the explanation box (dialog) it opens.
+// It uses the browser's own <dialog> element, which already handles keyboard focus, closing with
+// Esc and the dimmed background, so we don't need any state for "is it open?".
 export function AboutData() {
+  // dialog.current is the <dialog> element on the page (React fills it in via ref={dialog})
   const dialog = useRef<HTMLDialogElement>(null);
 
   return (
@@ -55,49 +57,54 @@ export function AboutData() {
           </div>
 
           <Section title="What the arcs show">
-            Each arc goes from an origin country to a target country. Its thickness is that
-            pair&apos;s share of all the DDoS attack traffic Cloudflare reported for the chosen
-            layer and period. The globe shows up to the top 200 pairs.
+            Each arc goes from an origin country to a target country. Its
+            thickness is that pair&apos;s share of all the DDoS attack traffic
+            Cloudflare reported for the chosen layer and period. The globe shows
+            up to the top 200 pairs.
           </Section>
 
           <Section title="Not live traffic">
-            Cloudflare Radar publishes totals for a rolling period (the last 1 to 90 days). The
-            moving streaks only show direction. They are not individual attacks, and their timing
-            means nothing.
+            Cloudflare Radar publishes totals for a rolling period (the last 1
+            to 90 days). The moving streaks only show direction. They are not
+            individual attacks, and their timing means nothing.
           </Section>
 
           <Section title="Shares, not counts">
-            A value of 6.9% means that pair made up 6.9% of the attack traffic Cloudflare saw in
-            that layer and period. Cloudflare doesn&apos;t publish attack counts for these rankings.
+            A value of 6.9% means that pair made up 6.9% of the attack traffic
+            Cloudflare saw in that layer and period. Cloudflare doesn&apos;t
+            publish attack counts for these rankings.
           </Section>
 
-          {(['L3', 'L7'] as const).map((layer) => (
+          {LAYERS.map((layer) => (
             <Section key={layer} title={LAYER_INFO[layer].title}>
-              {LAYER_INFO[layer].summary} {LAYER_INFO[layer].origin} {LAYER_INFO[layer].target}
+              {LAYER_INFO[layer].summary} {LAYER_INFO[layer].origin}{" "}
+              {LAYER_INFO[layer].target}
             </Section>
           ))}
 
           <Section title="Special cases">
-            Tor (T1) and unknown (XX) origins have no country, so they are drawn in grey from a
-            placeholder point in Antarctica. Pairs where origin and target are the same country are
-            shown as a ring.
+            Tor (T1) and unknown (XX) origins have no country, so they are drawn
+            in grey from a placeholder point in Antarctica. Pairs where origin
+            and target are the same country are shown as a ring.
           </Section>
 
           <Section title="How fresh it is">
-            When you open the page, ThreatScope asks Cloudflare for newer data if what it has is
-            more than 15 minutes old (periods up to 14 days) or 60 minutes old (longer periods). The
-            header shows when Cloudflare last updated the data (&quot;Source updated&quot;) and when
+            When you open the page, ThreatScope asks Cloudflare for newer data
+            if what it has is more than 15 minutes old (periods up to 14 days)
+            or 60 minutes old (longer periods). The header shows when Cloudflare
+            last updated the data (&quot;Source updated&quot;) and when
             ThreatScope last fetched it (&quot;Fetched&quot;). Times are in IST.
           </Section>
 
           <Section title="Limits">
-            Only attacks seen and mitigated by Cloudflare are counted, so this is not the whole
-            internet. Data is per country only. The target country is where the attacked customer is
-            billed, not necessarily where its servers are.
+            Only attacks seen and mitigated by Cloudflare are counted, so this
+            is not the whole internet. Data is per country only. The target
+            country is where the attacked customer is billed, not necessarily
+            where its servers are.
           </Section>
 
           <Section title="Sources">
-            Attack data:{' '}
+            Attack data:{" "}
             <a
               href="https://radar.cloudflare.com/"
               target="_blank"
@@ -105,8 +112,8 @@ export function AboutData() {
               className="text-sky-700 underline underline-offset-2 dark:text-sky-400"
             >
               Cloudflare Radar
-            </a>{' '}
-            (CC BY-NC 4.0). Map:{' '}
+            </a>{" "}
+            (CC BY-NC 4.0). Map:{" "}
             <a
               href="https://www.naturalearthdata.com/"
               target="_blank"
@@ -114,7 +121,7 @@ export function AboutData() {
               className="text-sky-700 underline underline-offset-2 dark:text-sky-400"
             >
               Natural Earth
-            </a>{' '}
+            </a>{" "}
             (public domain).
           </Section>
         </div>
@@ -123,7 +130,14 @@ export function AboutData() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+// One titled paragraph. `children` is whatever is written between <Section> and </Section>.
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
     <section className="mt-4">
       <h3 className="font-medium text-slate-900 dark:text-white">{title}</h3>

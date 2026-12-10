@@ -1,4 +1,4 @@
-import { LayerSwitch, RangeSelect, SourceTimes } from '../components/Header';
+import { LayerSwitch, RangeSelect, SourceTimes } from "../components/Header";
 import {
   LAYER_INFO,
   formatValue,
@@ -9,7 +9,7 @@ import {
   secondaryButton,
   unitOf,
   valueCaption,
-} from '../lib/utils';
+} from "../lib/utils";
 import type {
   Centroids,
   DateRange,
@@ -18,37 +18,85 @@ import type {
   PairsResponse,
   Selection,
   SourceMeta,
-} from '../types';
+} from "../types";
+
+// The table page (#/table): the same pairs as the globe, as a plain, accessible table.
+// Clicking a row goes back to the globe with that pair selected.
 
 interface Props {
   layer: Layer;
   range: DateRange;
-  layerColors: Record<Layer, string>;
-  data: PairsResponse | null;
+  layerColors: { L3: string; L7: string };
+  data: PairsResponse | null; // null while loading
   loading: boolean;
   error: string | null;
-  centroids: Centroids | null;
-  selectedRank: number | null;
+  centroids: Centroids | null; // only used for the "Not on the globe" notes
+  selectedRank: number | null; // the pair selected on the globe, highlighted here
+  dataChecking: boolean;
+  themeToggle: React.ReactNode; // the dark/light button, made in App.tsx
   onLayerChange: (layer: Layer) => void;
   onRangeChange: (range: DateRange) => void;
   onSelect: (selection: Selection) => void;
   onRetry: () => void;
-  dataChecking: boolean;
   onRefreshData: () => void;
-  // The dark/light switch, shown in the top bar.
-  themeToggle: React.ReactNode;
 }
 
-// Separate page with the same pairs as the globe, as an accessible table.
 export function TablePage(props: Props) {
   const { data } = props;
 
+  // What to show in the main area: an error, "Loading…", "No data", or the table
+  let content;
+  if (props.error) {
+    content = (
+      <div role="alert" className="space-y-2">
+        <p className="text-sm text-rose-600 dark:text-rose-400">
+          {props.error}
+        </p>
+        <button
+          type="button"
+          onClick={props.onRetry}
+          className={secondaryButton}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  } else if (props.loading || !data) {
+    content = (
+      <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
+        Loading…
+      </p>
+    );
+  } else if (data.data.length === 0) {
+    content = (
+      <p className="text-sm text-slate-600 dark:text-slate-400">
+        No data available
+      </p>
+    );
+  } else {
+    content = (
+      <PairsTable
+        layer={props.layer}
+        pairs={data.data}
+        meta={data.meta}
+        centroids={props.centroids}
+        color={props.layerColors[props.layer]}
+        selectedRank={props.selectedRank}
+        onSelect={props.onSelect}
+      />
+    );
+  }
+
   return (
     <div className="min-h-dvh">
-      {/* Stays at the top while scrolling, so the way back is always visible. */}
+      {/* Top bar. It stays at the top while scrolling, so the way back is always visible. */}
       <header className="sticky top-0 z-20 border-b border-slate-300/80 bg-slate-100/95 backdrop-blur-sm dark:border-slate-800 dark:bg-[#05080f]/95">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <a href="#/" className={primaryButton} title="Back to the globe (Esc)">
+          <a
+            href="#/"
+            className={primaryButton}
+            title="Back to the globe (Esc)"
+          >
             <svg
               viewBox="0 0 24 24"
               className="size-4"
@@ -64,7 +112,9 @@ export function TablePage(props: Props) {
           <h1 className="text-base font-semibold text-slate-900 dark:text-white">
             All attack pairs
           </h1>
-          <div className="ml-auto sm:order-last sm:ml-0">{props.themeToggle}</div>
+          <div className="ml-auto sm:order-last sm:ml-0">
+            {props.themeToggle}
+          </div>
           <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
             <LayerSwitch
               layer={props.layer}
@@ -72,7 +122,11 @@ export function TablePage(props: Props) {
               onChange={props.onLayerChange}
               compact
             />
-            <RangeSelect range={props.range} onChange={props.onRangeChange} compact />
+            <RangeSelect
+              range={props.range}
+              onChange={props.onRangeChange}
+              compact
+            />
           </div>
         </div>
       </header>
@@ -91,169 +145,147 @@ export function TablePage(props: Props) {
           </p>
         </div>
 
-        {props.error ? (
-          <div role="alert" className="space-y-2">
-            <p className="text-sm text-rose-600 dark:text-rose-400">{props.error}</p>
-            <button type="button" onClick={props.onRetry} className={secondaryButton}>
-              Try again
-            </button>
-          </div>
-        ) : props.loading || !props.centroids ? (
-          <p role="status" className="text-sm text-slate-600 dark:text-slate-400">
-            Loading…
-          </p>
-        ) : !data || data.data.length === 0 ? (
-          <p className="text-sm text-slate-600 dark:text-slate-400">No data available</p>
-        ) : (
-          <PairsTable
-            layer={props.layer}
-            pairs={data.data}
-            meta={data.meta}
-            centroids={props.centroids}
-            color={props.layerColors[props.layer]}
-            selectedRank={props.selectedRank}
-            onSelect={props.onSelect}
-          />
-        )}
+        {content}
 
         <p className="mt-8 pb-16 text-center text-xs text-slate-500 dark:text-slate-400">
-          Data: Cloudflare Radar (CC BY-NC 4.0) · Country shapes and label points: Natural Earth
-          (public domain)
+          Data: Cloudflare Radar (CC BY-NC 4.0) · Country shapes and label
+          points: Natural Earth (public domain)
         </p>
       </main>
     </div>
   );
 }
 
-interface TableProps {
+// Shared classes for the column titles
+const headCell = "bg-slate-100 px-2 py-2 font-medium sm:px-4 dark:bg-slate-900";
+const cell = "px-2 py-2 sm:px-4";
+
+// The pairs as a table
+function PairsTable(props: {
   layer: Layer;
   pairs: PairObservation[];
   meta: SourceMeta;
-  centroids: Centroids;
+  centroids: Centroids | null;
   color: string;
   selectedRank: number | null;
   onSelect: (selection: Selection) => void;
-}
+}) {
+  const { layer, pairs, meta, centroids } = props;
+  const biggestValue = Math.max(...pairs.map((p) => p.value), Number.EPSILON); // for the bar widths
+  const description = `Top ${pairs.length} ${LAYER_INFO[layer].title} attack pairs, ${formatWindow(meta)}. Each value is a share ${valueCaption(meta, layer)} (unit: ${unitOf(meta)}).`;
 
-// The pairs as a table (the same data as the globe)
-function PairsTable({ layer, pairs, meta, centroids, color, selectedRank, onSelect }: TableProps) {
-  const max = Math.max(...pairs.map((p) => p.value), Number.EPSILON);
-
-  // Only the unusual cases need a note; a normal pair is simply an arc.
-  const globeNote = (p: PairObservation) => {
-    if (p.originCode === p.targetCode) return 'Shown as a ring';
-    const a = resolvePoint(p.originCode, centroids);
-    const b = resolvePoint(p.targetCode, centroids);
-    if (!a || !b) return 'Not on the globe';
-    if (a.placeholder || b.placeholder) return 'From placeholder point';
+  // A note for the unusual rows only (a normal pair is simply an arc on the globe)
+  function globeNote(pair: PairObservation) {
+    if (pair.originCode === pair.targetCode) return "Shown as a ring";
+    if (!centroids) return null; // map file not loaded: no note
+    const start = resolvePoint(pair.originCode, centroids);
+    const end = resolvePoint(pair.targetCode, centroids);
+    if (!start || !end) return "Not on the globe";
+    if (start.placeholder || end.placeholder) return "From placeholder point";
     return null;
-  };
+  }
 
   return (
     <div className="rounded-lg border border-slate-300 bg-white dark:border-slate-800 dark:bg-slate-950/60">
+      {/* Shown on screen; screen readers get the same text from the table's <caption> */}
       <p
         aria-hidden
         className="border-b border-slate-200 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400"
       >
-        Top {pairs.length} {LAYER_INFO[layer].title} attack pairs, {formatWindow(meta)}. Each value
-        is a share {valueCaption(meta, layer)} (unit: {unitOf(meta)}).
+        {description}
       </p>
-      {/* Phones scroll the table sideways; larger screens fit it and keep the titles sticky. */}
-      <div className="overflow-x-auto sm:overflow-x-visible">
+      {/* Narrow screens scroll the table sideways. Large screens (lg) fit it, which lets the
+          column titles stick under the page header while scrolling. */}
+      <div className="overflow-x-auto lg:overflow-x-visible">
         <table className="w-full text-left text-sm sm:whitespace-nowrap">
-          <caption className="sr-only">
-            Top {pairs.length} {LAYER_INFO[layer].title} attack pairs, {formatWindow(meta)}. Each
-            value is a share {valueCaption(meta, layer)} (unit: {unitOf(meta)}).
-          </caption>
-          {/* The column titles stay visible under the sticky page header (69px tall) while scrolling. */}
-          <thead className="text-xs text-slate-600 sm:sticky sm:top-17.25 sm:z-10 dark:text-slate-400">
+          <caption className="sr-only">{description}</caption>
+          {/* lg:top-17.25 = just below the sticky page header (69px tall; one row on large screens) */}
+          <thead className="text-xs text-slate-600 lg:sticky lg:top-17.25 lg:z-10 dark:text-slate-400">
             <tr>
-              <th
-                scope="col"
-                className="w-14 bg-slate-100 px-2 py-2 sm:px-4 font-medium dark:bg-slate-900"
-              >
+              <th scope="col" className={`w-14 ${headCell}`}>
                 Rank
               </th>
-              <th
-                scope="col"
-                className="bg-slate-100 px-2 py-2 sm:px-4 font-medium dark:bg-slate-900"
-              >
+              <th scope="col" className={headCell}>
                 Origin
               </th>
-              <th
-                scope="col"
-                className="bg-slate-100 px-2 py-2 sm:px-4 font-medium dark:bg-slate-900"
-              >
+              <th scope="col" className={headCell}>
                 Target
               </th>
-              <th
-                scope="col"
-                className="bg-slate-100 px-2 py-2 sm:px-4 font-medium dark:bg-slate-900"
-              >
+              <th scope="col" className={headCell}>
                 Share
               </th>
               <th
                 scope="col"
-                className="hidden bg-slate-100 px-2 py-2 text-right font-medium sm:table-cell sm:px-4 dark:bg-slate-900"
+                className={`hidden text-right sm:table-cell ${headCell}`}
               >
                 <span className="sr-only">Show on globe</span>
               </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-            {pairs.map((p) => {
-              const note = globeNote(p);
-              const selected = p.rank === selectedRank;
+            {pairs.map((pair) => {
+              const origin = locationName(pair.originCode, pair.originName);
+              const target = locationName(pair.targetCode, pair.targetName);
+              const selected = pair.rank === props.selectedRank;
+              const showOnGlobe = () => props.onSelect({ kind: "pair", pair });
+
               return (
                 <tr
-                  key={p.rank}
-                  onClick={() => onSelect({ kind: 'pair', pair: p })}
+                  key={pair.rank}
+                  onClick={showOnGlobe}
                   className={`group cursor-pointer ${
                     selected
-                      ? 'bg-sky-50 dark:bg-sky-950/40'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-900/60'
+                      ? "bg-sky-50 dark:bg-sky-950/40"
+                      : "hover:bg-slate-50 dark:hover:bg-slate-900/60"
                   }`}
                 >
-                  <td className="px-2 py-2 sm:px-4 tabular-nums text-slate-500 dark:text-slate-400">
-                    {p.rank}
+                  <td
+                    className={`${cell} tabular-nums text-slate-500 dark:text-slate-400`}
+                  >
+                    {pair.rank}
                   </td>
-                  <td className="px-2 py-2 sm:px-4">
-                    {locationName(p.originCode, p.originName)}{' '}
+                  <td className={cell}>
+                    {origin}{" "}
                     <span className="hidden text-xs text-slate-400 sm:inline dark:text-slate-500">
-                      {p.originCode}
+                      {pair.originCode}
                     </span>
                   </td>
-                  <td className="px-2 py-2 sm:px-4">
-                    {locationName(p.targetCode, p.targetName)}{' '}
+                  <td className={cell}>
+                    {target}{" "}
                     <span className="hidden text-xs text-slate-400 sm:inline dark:text-slate-500">
-                      {p.targetCode}
+                      {pair.targetCode}
                     </span>
                   </td>
-                  <td className="px-2 py-2 sm:px-4">
+                  <td className={cell}>
                     <div className="flex items-center gap-3">
                       <span className="w-14 whitespace-nowrap text-right tabular-nums">
-                        {formatValue(p.value, meta)}
+                        {formatValue(pair.value, meta)}
                       </span>
+                      {/* A small bar: longer = bigger share (at least 2px so it's always visible) */}
                       <span
                         className="hidden h-1.5 rounded-full sm:block"
                         style={{
-                          width: `${Math.max(2, (p.value / max) * 110)}px`,
-                          background: color,
+                          width: `${Math.max(2, (pair.value / biggestValue) * 110)}px`,
+                          background: props.color,
                         }}
                         aria-hidden
                       />
                     </div>
                   </td>
-                  <td className="hidden px-2 py-2 text-right sm:table-cell sm:px-4">
-                    <span className="mr-3 text-xs text-slate-400 dark:text-slate-500">{note}</span>
+                  <td className={`hidden text-right sm:table-cell ${cell}`}>
+                    <span className="mr-3 text-xs text-slate-400 dark:text-slate-500">
+                      {globeNote(pair)}
+                    </span>
+                    {/* A real button, so keyboard users can reach it (rows can't be focused).
+                        It appears when the row is hovered, focused or selected. */}
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelect({ kind: 'pair', pair: p });
+                      onClick={(event) => {
+                        event.stopPropagation(); // don't also trigger the row's onClick
+                        showOnGlobe();
                       }}
-                      aria-label={`Show ${locationName(p.originCode, p.originName)} to ${locationName(p.targetCode, p.targetName)} on the globe`}
-                      className={`rounded px-2 py-1 text-xs font-medium text-sky-700 transition group-hover:opacity-100 hover:bg-sky-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-sky-400 dark:hover:bg-sky-950 ${selected ? 'opacity-100' : 'opacity-0'}`}
+                      aria-label={`Show ${origin} to ${target} on the globe`}
+                      className={`rounded px-2 py-1 text-xs font-medium text-sky-700 transition group-hover:opacity-100 hover:bg-sky-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-sky-400 dark:hover:bg-sky-950 ${selected ? "opacity-100" : "opacity-0"}`}
                     >
                       Show on globe →
                     </button>

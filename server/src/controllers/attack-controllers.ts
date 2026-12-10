@@ -1,93 +1,156 @@
-import type { Request, Response } from 'express';
-import { DATE_RANGES, MAX_LIMIT } from '../lib/cloudflare.js';
-import { findLocations, findPairs } from '../lib/data.js';
-import { prisma } from '../lib/db.js';
-import type { DateRange, Layer } from '../types.js';
+import type { Request, Response } from "express";
+import { DATE_RANGES, MAX_LIMIT, datasetKey } from "../lib/cloudflare.js";
+import { findDataset } from "../lib/data.js";
+import { prisma } from "../lib/db.js";
+import type { DateRange, Layer, LocationsData, PairsData } from "../types.js";
 
-// Read ?layer=L3|L7&range=7d&limit=200. Returns the values, or a message saying what's wrong.
-function readQuery(query: Request['query']) {
+// ============================================================================================
+// The request handlers ("controllers") for the attack API. routes/attack-routes.ts connects
+// each URL to one of these functions. Each handler:
+//   1. checks the query string (?layer=L7&range=7d...) → 400 if something is wrong
+//   2. gets the data from lib/data.ts (memory, the database, or Cloudflare)
+//   3. sends it back as JSON
+// ============================================================================================
+
+// What readQuery gives back: EITHER an error message, OR the checked values.
+// ("|" means "one or the other". Once the code has checked `error !== null`, TypeScript knows
+// it's the second kind, so query.layer etc. are available.)
+type QueryResult =
+  | { error: string }
+  | { error: null; layer: Layer; range: DateRange; limit: number };
+
+// Read and check ?layer=L3|L7&range=7d&limit=200 (the parts /pairs and /locations share).
+// req.query holds everything after the "?" in the URL, as text.
+function readQuery(query: Request["query"]): QueryResult {
+  // layer: required, exactly "L3" or "L7"
   const layer = query.layer;
-  const range = query.range ?? '7d';
-  const limit = query.limit === undefined ? MAX_LIMIT : Number(query.limit);
-
-  if (layer !== 'L3' && layer !== 'L7') return { problem: 'layer must be L3 or L7' };
-  if (!DATE_RANGES.includes(range as DateRange)) {
-    return { problem: `range must be one of ${DATE_RANGES.join(', ')}` };
+  if (layer !== "L3" && layer !== "L7") {
+    return { error: "layer must be L3 or L7" };
   }
-  if (!Number.isInteger(limit) || limit < 1) return { problem: 'limit must be a positive number' };
 
-  // A limit above Radar's maximum (200) is trimmed, not rejected
-  return { layer: layer as Layer, range: range as DateRange, limit: Math.min(limit, MAX_LIMIT) };
+  // range: optional, defaults to "7d". .find() returns the matching entry from our own list,
+  // or undefined if the visitor sent something that's not in it (e.g. "365d").
+  const rangeText = query.range ?? "7d";
+  const range = DATE_RANGES.find((r) => r === rangeText);
+  if (!range) {
+    return { error: `range must be one of ${DATE_RANGES.join(", ")}` };
+  }
+
+  // limit: optional, defaults to 200. A limit above 200 (Radar's maximum) is trimmed, not rejected.
+  const limit = query.limit === undefined ? MAX_LIMIT : Number(query.limit);
+  if (!Number.isInteger(limit) || limit < 1) {
+    return { error: "limit must be a positive number" };
+  }
+
+  return { error: null, layer, range, limit: Math.min(limit, MAX_LIMIT) };
 }
 
+// Send a dataset (cut to `limit` rows), or 503 if we have no data at all yet
+function sendDataset(
+  res: Response,
+  dataset: PairsData | LocationsData | null,
+  limit: number,
+) {
+  if (!dataset) {
+    res
+      .status(503)
+      .json({ error: "No data stored yet. Please try again later." });
+    return;
+  }
+
+  // The browser may reuse this answer for 60 seconds. Express also adds an ETag (a fingerprint
+  // of the body): if the browser asks again and the data hasn't changed, Express answers
+  // "304 Not Modified" with no body, which is very cheap.
+  res.setHeader("Cache-Control", "public, max-age=60");
+  res.json({ meta: dataset.meta, data: dataset.data.slice(0, limit) });
+}
+
+// Something broke (usually the database). Log only the message, never connection details,
+// and don't show the visitor any internals.
 function sendServerError(res: Response, error: unknown) {
-  // Log only the message, never connection details
-  console.error('[api] error:', error instanceof Error ? error.message : error);
-  res.status(500).json({ error: 'Internal server error' });
+  console.error("[api] error:", String(error));
+  res.status(500).json({ error: "Internal server error" });
 }
 
 // GET /api/pairs?layer=L7&range=7d&limit=200
-export const getPairs = async (req: Request, res: Response) => {
+// The top origin → target attack pairs (the arcs on the globe)
+export async function getPairs(req: Request, res: Response) {
   try {
     const query = readQuery(req.query);
-    if ('problem' in query) {
-      return res.status(400).json({ error: 'Invalid query', details: query.problem });
+    if (query.error !== null) {
+      res.status(400).json({ error: "Invalid query", details: query.error });
+      return;
     }
 
-    const dataset = await findPairs(query.layer, query.range);
-    if (!dataset) {
-      return res.status(503).json({ error: 'No data stored yet. Please try again later.' });
-    }
-
-    // Short browser cache; Express adds an ETag, so unchanged data comes back as a cheap 304
-    res.setHeader('Cache-Control', 'public, max-age=60');
-    res.json({ meta: dataset.meta, data: dataset.data.slice(0, query.limit) });
+    const dataset = await findDataset(datasetKey(query.layer), query.range);
+    sendDataset(res, dataset, query.limit);
   } catch (error) {
     sendServerError(res, error);
   }
-};
+}
 
 // GET /api/locations?layer=L7&role=origin|target&range=7d&limit=200
-export const getLocations = async (req: Request, res: Response) => {
+// The top countries attacks come from (origin) or go to (target)
+export async function getLocations(req: Request, res: Response) {
   try {
     const query = readQuery(req.query);
-    if ('problem' in query) {
-      return res.status(400).json({ error: 'Invalid query', details: query.problem });
+    if (query.error !== null) {
+      res.status(400).json({ error: "Invalid query", details: query.error });
+      return;
     }
+
+    // role: required, "origin" or "target"
     const role = req.query.role;
-    if (role !== 'origin' && role !== 'target') {
-      return res
+    if (role !== "origin" && role !== "target") {
+      res
         .status(400)
-        .json({ error: 'Invalid query', details: 'role must be origin or target' });
+        .json({
+          error: "Invalid query",
+          details: "role must be origin or target",
+        });
+      return;
     }
 
-    const dataset = await findLocations(query.layer, role, query.range);
-    if (!dataset) {
-      return res.status(503).json({ error: 'No data stored yet. Please try again later.' });
-    }
-
-    res.setHeader('Cache-Control', 'public, max-age=60');
-    res.json({ meta: dataset.meta, data: dataset.data.slice(0, query.limit) });
+    const dataset = await findDataset(
+      datasetKey(query.layer, role),
+      query.range,
+    );
+    sendDataset(res, dataset, query.limit);
   } catch (error) {
     sendServerError(res, error);
   }
-};
+}
 
-// GET /api/status: the last ingest run, and when each dataset was last stored
-export const getStatus = async (_req: Request, res: Response) => {
+// GET /api/status
+// For checking on the server: the last ingest run, and when each dataset was last saved.
+// Reads the database directly (not the memory), so it always shows the real stored state.
+export async function getStatus(_req: Request, res: Response) {
   try {
-    const lastRun = await prisma.ingestionRun.findFirst({ orderBy: { id: 'desc' } });
-
-    // Newest snapshot of each dataset + range
-    const datasets = await prisma.datasetSnapshot.findMany({
-      distinct: ['datasetKey', 'dateRange'],
-      orderBy: [{ datasetKey: 'asc' }, { dateRange: 'asc' }, { fetchedAt: 'desc' }],
-      select: { datasetKey: true, dateRange: true, lastUpdated: true, fetchedAt: true },
+    // The newest run (highest id)
+    const lastRun = await prisma.ingestionRun.findFirst({
+      orderBy: { id: "desc" },
     });
 
-    res.setHeader('Cache-Control', 'no-cache');
+    // The newest snapshot of each dataset + range. distinct keeps the first row of each
+    // (datasetKey, dateRange) group, and the orderBy puts the newest first in each group.
+    const datasets = await prisma.datasetSnapshot.findMany({
+      distinct: ["datasetKey", "dateRange"],
+      orderBy: [
+        { datasetKey: "asc" },
+        { dateRange: "asc" },
+        { fetchedAt: "desc" },
+      ],
+      select: {
+        datasetKey: true,
+        dateRange: true,
+        lastUpdated: true,
+        fetchedAt: true,
+      },
+    });
+
+    res.setHeader("Cache-Control", "no-cache"); // always ask the server, never reuse an old answer
     res.json({ lastRun, datasets });
   } catch (error) {
     sendServerError(res, error);
   }
-};
+}

@@ -1,11 +1,13 @@
-import { LAYER_INFO, panel, unitOf } from '../lib/utils';
-import type { Layer, SourceMeta } from '../types';
+import { LAYER_INFO, panel, unitOf } from "../lib/utils";
+import type { Layer, SourceMeta } from "../types";
+
+// The key at the bottom of the globe page: what the lines, rings and grey colour mean.
 
 interface Props {
   layer: Layer;
   color: string;
-  meta: SourceMeta | null;
-  pairCount: number;
+  meta: SourceMeta | null; // null while loading
+  pairCount: number; // how many pairs the globe is showing
 }
 
 export function Legend({ layer, color, meta, pairCount }: Props) {
@@ -16,11 +18,17 @@ export function Legend({ layer, color, meta, pairCount }: Props) {
     >
       <ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
         <li className="flex items-center gap-2">
-          <span className="h-0.5 w-6 rounded" style={{ background: color }} aria-hidden />
+          <span
+            className="h-0.5 w-6 rounded"
+            style={{ background: color }}
+            aria-hidden
+          />
           {LAYER_INFO[layer].title}: origin → target
         </li>
+        {/* hidden on phones to save space */}
         <li className="hidden sm:block">
-          Thicker = bigger share of {meta ? unitOf(meta) : 'traffic'} (top {pairCount} pairs)
+          Thicker = bigger share of {meta ? unitOf(meta) : "traffic"} (top{" "}
+          {pairCount} pairs)
         </li>
         <li className="flex items-center gap-2">
           <span
@@ -37,7 +45,10 @@ export function Legend({ layer, color, meta, pairCount }: Props) {
       </ul>
       <p className="mt-1 text-center text-slate-500 dark:text-slate-400">
         Totals for the selected period, not live traffic.
-        <span className="lg:hidden"> Data: Cloudflare Radar (CC BY-NC 4.0).</span>
+        <span className="lg:hidden">
+          {" "}
+          Data: Cloudflare Radar (CC BY-NC 4.0).
+        </span>
       </p>
     </aside>
   );

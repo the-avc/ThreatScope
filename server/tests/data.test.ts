@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parsePairs } from '../src/lib/cloudflare.js';
-import { clearMemory, findPairs } from '../src/lib/data.js';
+import { clearMemory, findDataset } from '../src/lib/data.js';
 import { runIngestion } from '../src/lib/ingest.js';
 import { fixture, snapshotRow } from './helpers.js';
 
@@ -30,11 +30,11 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe('findPairs (on-demand refresh)', () => {
+describe('findDataset (on-demand refresh)', () => {
   it('serves fresh data without calling Cloudflare', async () => {
     findFirst.mockResolvedValue(stored(new Date(START.getTime() - 5 * MINUTE)));
 
-    const result = await findPairs('L7', '7d');
+    const result = await findDataset('l7Pairs', '7d');
 
     expect(result?.data.length).toBeGreaterThan(0);
     expect(result?.data[0]).toMatchObject({ layer: 'L7', rank: 1 });
@@ -43,8 +43,8 @@ describe('findPairs (on-demand refresh)', () => {
 
   it('reads the database only once, then answers from memory', async () => {
     findFirst.mockResolvedValue(stored(START));
-    await findPairs('L7', '7d');
-    await findPairs('L7', '7d');
+    await findDataset('l7Pairs', '7d');
+    await findDataset('l7Pairs', '7d');
     expect(findFirst).toHaveBeenCalledTimes(1);
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { datasetKey: 'l7Pairs', dateRange: '7d' } }),
@@ -55,7 +55,7 @@ describe('findPairs (on-demand refresh)', () => {
     const old = stored(new Date(START.getTime() - 20 * MINUTE)); // older than 15 minutes
     findFirst.mockResolvedValueOnce(old).mockResolvedValueOnce(stored(START));
 
-    const result = await findPairs('L7', '7d');
+    const result = await findDataset('l7Pairs', '7d');
 
     expect(runIngestion).toHaveBeenCalledWith([{ key: 'l7Pairs', range: '7d' }], 'on-demand');
     expect(result?.meta.fetchedAt).toBe(START.toISOString());
@@ -68,7 +68,7 @@ describe('findPairs (on-demand refresh)', () => {
     findFirst.mockResolvedValue(old);
     vi.mocked(runIngestion).mockReturnValue(new Promise(() => {})); // never finishes
 
-    const pending = findPairs('L7', '7d');
+    const pending = findDataset('l7Pairs', '7d');
     await vi.advanceTimersByTimeAsync(3000);
     const result = await pending;
 
@@ -77,14 +77,14 @@ describe('findPairs (on-demand refresh)', () => {
 
   it('uses a longer freshness limit for long ranges', async () => {
     findFirst.mockResolvedValue(stored(new Date(START.getTime() - 30 * MINUTE)));
-    await findPairs('L7', '90d'); // 30 minutes old is still fresh for 90 days (limit 60)
+    await findDataset('l7Pairs', '90d'); // 30 minutes old is still fresh for 90 days (limit 60)
     expect(runIngestion).not.toHaveBeenCalled();
   });
 
   it('starts only one refresh when many requests arrive together', async () => {
     findFirst.mockResolvedValue(stored(new Date(START.getTime() - 20 * MINUTE)));
-    await findPairs('L7', '7d');
-    await Promise.all([findPairs('L7', '7d'), findPairs('L7', '7d'), findPairs('L7', '7d')]);
+    await findDataset('l7Pairs', '7d');
+    await Promise.all([findDataset('l7Pairs', '7d'), findDataset('l7Pairs', '7d'), findDataset('l7Pairs', '7d')]);
     expect(runIngestion).toHaveBeenCalledTimes(1);
   });
 
@@ -93,20 +93,20 @@ describe('findPairs (on-demand refresh)', () => {
     findFirst.mockResolvedValue(stored(new Date(START.getTime() - 20 * MINUTE)));
     vi.mocked(runIngestion).mockResolvedValue({ ...ok, status: 'failed', stored: 0, failed: 1 });
 
-    await findPairs('L7', '7d');
+    await findDataset('l7Pairs', '7d');
     await settle();
-    const again = await findPairs('L7', '7d');
+    const again = await findDataset('l7Pairs', '7d');
     expect(again?.data.length).toBeGreaterThan(0);
     expect(runIngestion).toHaveBeenCalledTimes(1); // no retry yet
 
     vi.setSystemTime(START.getTime() + 2 * MINUTE);
-    await findPairs('L7', '7d');
+    await findDataset('l7Pairs', '7d');
     expect(runIngestion).toHaveBeenCalledTimes(2);
   });
 
   it('fetches from Cloudflare right away when nothing is stored yet', async () => {
     findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(stored(START));
-    const result = await findPairs('L7', '7d');
+    const result = await findDataset('l7Pairs', '7d');
     expect(runIngestion).toHaveBeenCalledTimes(1);
     expect(result?.data.length).toBeGreaterThan(0);
   });

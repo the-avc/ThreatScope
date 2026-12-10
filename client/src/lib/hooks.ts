@@ -1,169 +1,207 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { DateRange, Layer, LocationsResponse, PairsResponse, SourceMeta } from '../types';
-import type { Theme } from './theme';
-import { isStale } from './utils';
+import { useCallback, useEffect, useState } from "react";
+import type {
+  DateRange,
+  Layer,
+  LocationsResponse,
+  PairsResponse,
+  SourceMeta,
+} from "../types";
+import type { Theme } from "./theme";
+import { isStale } from "./utils";
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
+// Our own React hooks: fetching data from the API, and settings remembered in the browser.
 
-// URL of an endpoint on our own API (the browser never calls Cloudflare)
-function apiUrl(path: string, params: Record<string, string | number>): string {
-  const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-  return `${API_URL}${path}?${query}`;
-}
+// The API's address. On Vercel it comes from the VITE_API_URL setting; locally it's port 4000.
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 
-// GET JSON. Errors use the API's { error } message when there is one.
-// cache 'no-cache' asks the server instead of the browser's copy (a cheap 304 if unchanged).
-async function getJson<T>(url: string, signal?: AbortSignal, cache: RequestCache = 'default') {
-  const res = await fetch(url, { signal, cache });
+// GET a URL and return its JSON. Throws an Error with the API's message if the request fails.
+// cache: 'no-cache' makes the browser ask the server instead of reusing its saved copy (the
+// server then answers a cheap "304 Not Modified" if nothing changed).
+// <T> is "the type of the JSON we expect": the caller fills it in, e.g. getJson<PairsResponse>(...).
+async function getJson<T>(
+  url: string,
+  cache: RequestCache = "default",
+  signal?: AbortSignal,
+) {
+  const res = await fetch(url, { cache, signal });
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    // Our API answers errors as { error: "message" }. If the body isn't JSON, use null.
+    const body = await res.json().catch(() => null);
     throw new Error(body?.error ?? `Request failed with HTTP ${res.status}`);
   }
   return (await res.json()) as T;
 }
 
-// ---------- useJson ----------
+// ---------- useJson: fetch JSON and keep it in state ----------
 
-export type JsonState<T> =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'success'; data: T }
-  | { status: 'error'; error: string };
+// What a finished request gave us, and which URL it was for
+interface Result<T> {
+  url: string;
+  data: T | null;
+  error: string | null;
+}
 
-// Fetches JSON from `url` (null = don't fetch). Changing the URL cancels the old request, and
-// state is keyed by URL so an old response is never shown for a newer request.
-// With refreshEveryMs, it re-fetches quietly while the tab is visible and when the visitor
-// comes back to the tab.
+// Fetch JSON from `url`. Pass null as the url to fetch nothing.
+// Returns:
+//   data       the JSON, or null while loading / after an error
+//   error      an error message, or null
+//   loading    true until the first answer for this URL arrives
+//   reload()   fetch again, showing "Loading…" (the "Try again" button)
+//   refreshNow() fetch again quietly in the background; the screen only changes if the data did
+// With refreshEveryMs it also refreshes quietly on a timer, and when the visitor comes back to
+// the tab, but never while the tab is hidden (nobody is looking, so don't bother the server).
 export function useJson<T>(url: string | null, refreshEveryMs?: number) {
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ key: string; data?: T; error?: string } | null>(null);
-  const key = url ? `${attempt}:${url}` : null;
+  const [result, setResult] = useState<Result<T> | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
 
+  // Fetch whenever the URL changes (or reload() is called)
   useEffect(() => {
-    if (!url || !key) return;
+    if (!url) return;
+    // If the URL changes before the answer arrives, the cleanup below cancels this request,
+    // so an old answer can never replace a newer one.
     const controller = new AbortController();
-    getJson<T>(url, controller.signal)
-      .then((data) => setResult({ key, data }))
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setResult({ key, error: err instanceof Error ? err.message : String(err) });
+    getJson<T>(url, "default", controller.signal)
+      .then((data) => setResult({ url, data, error: null }))
+      .catch((error) => {
+        if (controller.signal.aborted) return; // cancelled on purpose: not a real error
+        setResult({ url, data: null, error: error.message });
       });
     return () => controller.abort();
-  }, [url, key]);
+  }, [url, reloadCount]);
 
-  // Quiet refresh: each refreshNow() bumps the counter, which runs one background fetch
-  const [quietTick, setQuietTick] = useState(0);
-  const handledTick = useRef(0);
-  const refreshNow = useCallback(() => setQuietTick((n) => n + 1), []);
-
-  useEffect(() => {
-    if (!url || !key || quietTick === handledTick.current) return;
-    handledTick.current = quietTick;
-    const controller = new AbortController();
-    getJson<T>(url, controller.signal, 'no-cache')
+  // useCallback keeps the same function between renders (it only changes when `url` does),
+  // so the effect below doesn't restart its timer on every render.
+  const refreshNow = useCallback(() => {
+    if (!url) return;
+    getJson<T>(url, "no-cache")
       .then((data) =>
-        setResult((prev) =>
-          // Only update when something changed, so the globe doesn't redraw for nothing
-          prev?.key === key && JSON.stringify(prev.data) === JSON.stringify(data)
-            ? prev
-            : { key, data },
-        ),
+        setResult((previous) => {
+          // The visitor has moved on to other data (or the first answer hasn't arrived): ignore
+          if (!previous || previous.url !== url) return previous;
+          // Same data as before: keep the old object, so React (and the globe) don't redraw
+          if (JSON.stringify(previous.data) === JSON.stringify(data))
+            return previous;
+          return { url, data, error: null };
+        }),
       )
       .catch(() => {
-        // Keep showing the data we have; the next refresh tries again
+        // Keep showing what we have; the next refresh tries again
       });
-    return () => controller.abort();
-  }, [url, key, quietTick]);
+  }, [url]);
 
+  // Quiet refresh every refreshEveryMs, and when the tab becomes visible again
   useEffect(() => {
     if (!url || !refreshEveryMs) return;
-    const tick = () => {
-      if (!document.hidden) refreshNow(); // nobody is looking: don't ask the server
+    const refreshIfVisible = () => {
+      if (!document.hidden) refreshNow();
     };
-    const timer = setInterval(tick, refreshEveryMs);
-    document.addEventListener('visibilitychange', tick);
+    const timer = setInterval(refreshIfVisible, refreshEveryMs);
+    document.addEventListener("visibilitychange", refreshIfVisible);
     return () => {
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', tick);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
     };
   }, [url, refreshEveryMs, refreshNow]);
 
-  // reload: fetch again showing the loading state. refreshNow: fetch quietly in the background.
-  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  function reload() {
+    setResult(null); // back to "Loading…"
+    setReloadCount((count) => count + 1); // changing this re-runs the fetch effect above
+  }
 
-  let state: JsonState<T>;
-  if (!key) state = { status: 'idle' };
-  else if (result?.key !== key) state = { status: 'loading' };
-  else if (result.error !== undefined) state = { status: 'error', error: result.error };
-  else state = { status: 'success', data: result.data as T };
-  return { ...state, reload, refreshNow };
+  // Only use the result if it belongs to the URL we want now
+  const current = result && result.url === url ? result : null;
+  return {
+    data: current ? current.data : null,
+    error: current ? current.error : null,
+    loading: url !== null && current === null,
+    reload,
+    refreshNow,
+  };
 }
 
 // ---------- Attack data ----------
 
-const REFRESH_EVERY_MS = 2 * 60_000;
-// When the server answers with old data it is fetching newer data from Cloudflare right now
-// (up to a minute for heavy queries), so ask again after these delays.
-const STALE_RETRY_DELAYS_MS = [5_000, 10_000, 20_000, 40_000];
-
-export function usePairs(layer: Layer, range: DateRange) {
-  const state = useJson<PairsResponse>(
-    apiUrl('/api/pairs', { layer, range, limit: 200 }),
-    REFRESH_EVERY_MS,
-  );
-  const meta = state.status === 'success' ? state.data.meta : null;
-  const { refreshNow } = state;
-
-  // round restarts the re-asking (the Refresh button); gaveUp marks the data we stopped on
-  const [round, setRound] = useState(0);
-  const [gaveUp, setGaveUp] = useState<{ meta: SourceMeta; round: number } | null>(null);
-
-  useEffect(() => {
-    if (!meta || !isStale(meta)) return;
-    let step = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    const next = () => {
-      const delay = STALE_RETRY_DELAYS_MS[step++];
-      if (delay === undefined) {
-        setGaveUp({ meta, round });
-        return;
-      }
-      timer = setTimeout(() => {
-        refreshNow();
-        next();
-      }, delay);
-    };
-    next();
-    return () => clearTimeout(timer); // newer data arrived, or the layer/range changed
-  }, [meta, round, refreshNow]);
-
-  // Still waiting for newer data (only matters when the data is old)
-  const checking = meta !== null && !(gaveUp?.meta === meta && gaveUp.round === round);
-
-  const retry = useCallback(() => {
-    refreshNow();
-    setRound((r) => r + 1);
-  }, [refreshNow]);
-
-  return { ...state, checking, retry };
+// The API's address for one endpoint, e.g. apiUrl('/api/pairs', { layer: 'L7' })
+function apiUrl(path: string, params: Record<string, string>) {
+  return `${API_URL}${path}?${new URLSearchParams(params)}`;
 }
 
-// Origin and target rankings; only fetched while a country is open
+const REFRESH_EVERY_MS = 2 * 60_000; // quiet refresh every 2 minutes
+
+// When the server answers with old data, it is fetching newer data from Cloudflare right now
+// (that can take up to a minute), so we ask again after 5, 15, 35 and 75 seconds.
+const ASK_AGAIN_AFTER_MS = [5_000, 15_000, 35_000, 75_000];
+
+// The top 200 attack pairs for a layer and date range (the arcs on the globe).
+// Also returns:
+//   checking  true while we're still asking again for newer data (shows "updating…")
+//   retry()   the "Refresh" button: ask again from the start
+export function usePairs(layer: Layer, range: DateRange) {
+  const pairs = useJson<PairsResponse>(
+    apiUrl("/api/pairs", { layer, range, limit: "200" }),
+    REFRESH_EVERY_MS,
+  );
+  const meta = pairs.data ? pairs.data.meta : null;
+  const { refreshNow } = pairs;
+
+  const [gaveUpOn, setGaveUpOn] = useState<SourceMeta | null>(null); // the old data we stopped asking about
+  const [retryCount, setRetryCount] = useState(0);
+
+  // Old data → ask again a few times. New data arriving changes `meta`, which cancels the timers.
+  useEffect(() => {
+    if (!meta || !isStale(meta, Date.now())) return;
+    const timers = ASK_AGAIN_AFTER_MS.map((ms) => setTimeout(refreshNow, ms));
+    const lastAsk = ASK_AGAIN_AFTER_MS[ASK_AGAIN_AFTER_MS.length - 1];
+    timers.push(setTimeout(() => setGaveUpOn(meta), lastAsk)); // then stop and show "out of date"
+    return () => timers.forEach((timer) => clearTimeout(timer));
+  }, [meta, retryCount, refreshNow]);
+
+  function retry() {
+    setGaveUpOn(null);
+    setRetryCount((count) => count + 1); // re-runs the effect above: ask again from the start
+    refreshNow();
+  }
+
+  return { ...pairs, checking: meta !== null && gaveUpOn !== meta, retry };
+}
+
+// The top origin and target countries. Only fetched while a country's details are open
+// (enabled = false passes null as the URL, which fetches nothing).
 export function useLocations(layer: Layer, range: DateRange, enabled: boolean) {
-  const params = { layer, range, limit: 200 };
+  const params = { layer, range, limit: "200" };
   const origins = useJson<LocationsResponse>(
-    enabled ? apiUrl('/api/locations', { ...params, role: 'origin' }) : null,
+    enabled ? apiUrl("/api/locations", { ...params, role: "origin" }) : null,
   );
   const targets = useJson<LocationsResponse>(
-    enabled ? apiUrl('/api/locations', { ...params, role: 'target' }) : null,
+    enabled ? apiUrl("/api/locations", { ...params, role: "target" }) : null,
   );
   return { origins, targets };
 }
 
-// ---------- Settings remembered in this browser ----------
+// ---------- Which page: globe or table ----------
 
-// localStorage can be blocked (private mode); then we just don't remember
-function readStored(key: string): string | null {
+// The page comes from the URL: "#/table" is the table, anything else is the globe.
+// Using the URL means the table can be linked to, and the browser's Back button works.
+function readPage() {
+  return window.location.hash === "#/table" ? "table" : "globe";
+}
+
+export function usePage() {
+  const [page, setPage] = useState(readPage);
+
+  useEffect(() => {
+    const onHashChange = () => setPage(readPage());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  return page;
+}
+
+// ---------- Settings remembered in this browser (localStorage) ----------
+
+// localStorage can be blocked (e.g. some private windows). Then we just don't remember.
+function readStored(key: string) {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -175,55 +213,57 @@ function writeStored(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // not critical
+    // not important
   }
 }
 
-// Dark / light: the saved choice, else the system setting
+// Dark / light theme: the saved choice, otherwise the computer's setting.
+// Works like useState: const [theme, setTheme] = useTheme()
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
-    const saved = readStored('threatscope:theme');
-    if (saved === 'dark' || saved === 'light') return saved;
-    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    const saved = readStored("threatscope:theme");
+    if (saved === "dark" || saved === "light") return saved;
+    return window.matchMedia("(prefers-color-scheme: light)").matches
+      ? "light"
+      : "dark";
   });
 
+  // Tailwind's dark: classes switch on the "dark" class of <html> (see index.css)
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    document.documentElement.style.colorScheme = theme;
-    writeStored('threatscope:theme', theme);
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.style.colorScheme = theme; // dark scrollbars, form controls, ...
+    writeStored("threatscope:theme", theme);
   }, [theme]);
 
+  // "as const" tells TypeScript this is a fixed pair [value, setter], like useState returns
   return [theme, setTheme] as const;
 }
 
+// An on/off setting saved in the browser. Works like useState(defaultValue).
 export function useStoredFlag(key: string, defaultValue: boolean) {
   const [value, setValue] = useState(() => {
     const saved = readStored(key);
-    return saved === 'true' || saved === 'false' ? saved === 'true' : defaultValue;
+    if (saved === "true") return true;
+    if (saved === "false") return false;
+    return defaultValue;
   });
   useEffect(() => writeStored(key, String(value)), [key, value]);
   return [value, setValue] as const;
 }
 
-export function useStoredNumber(key: string, defaultValue: number, min: number, max: number) {
+// A number setting saved in the browser, kept between min and max. Works like useState(defaultValue).
+export function useStoredNumber(
+  key: string,
+  defaultValue: number,
+  min: number,
+  max: number,
+) {
   const [value, setValue] = useState(() => {
     const saved = readStored(key);
-    const n = Number(saved);
-    return saved !== null && n >= min && n <= max ? n : defaultValue;
+    const number = Number(saved);
+    if (saved !== null && number >= min && number <= max) return number;
+    return defaultValue;
   });
   useEffect(() => writeStored(key, String(value)), [key, value]);
   return [value, setValue] as const;
-}
-
-// True when the user asked the OS for reduced motion
-export function usePrefersReducedMotion(): boolean {
-  const query = '(prefers-reduced-motion: reduce)';
-  return useSyncExternalStore(
-    (onChange) => {
-      const mql = window.matchMedia(query);
-      mql.addEventListener('change', onChange);
-      return () => mql.removeEventListener('change', onChange);
-    },
-    () => window.matchMedia(query).matches,
-  );
 }

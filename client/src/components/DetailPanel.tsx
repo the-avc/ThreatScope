@@ -1,4 +1,3 @@
-import type { JsonState } from '../lib/hooks';
 import {
   LAYER_INFO,
   arcMeaning,
@@ -9,37 +8,76 @@ import {
   panel,
   secondaryButton,
   valueCaption,
-} from '../lib/utils';
-import type { Layer, LocationsResponse, PairObservation, Selection, SourceMeta } from '../types';
+} from "../lib/utils";
+import type {
+  Layer,
+  LocationsResponse,
+  PairObservation,
+  Selection,
+  SourceMeta,
+} from "../types";
 
-interface Props {
+// The details card that opens when you click an arc (a pair) or a country.
+// Phones show it at the bottom of the screen; larger screens on the left (App.tsx places it).
+
+// The origins/targets rankings, as useJson (lib/hooks.ts) returns them
+// (data: null + error: null means it's still loading)
+interface LocationsState {
+  data: LocationsResponse | null;
+  error: string | null;
+}
+
+interface DetailPanelProps {
   selection: Selection;
   layer: Layer;
-  color: string;
-  pairs: PairObservation[];
+  color: string; // the layer's colour
+  pairs: PairObservation[]; // all pairs currently shown
   meta: SourceMeta;
-  origins: JsonState<LocationsResponse>;
-  targets: JsonState<LocationsResponse>;
+  origins: LocationsState;
+  targets: LocationsState;
   onClose: () => void;
   onSelect: (selection: Selection) => void;
 }
 
-export function DetailPanel(props: Props) {
+export function DetailPanel(props: DetailPanelProps) {
+  const { selection } = props;
+
   return (
+    // aria-live: screen readers announce the new content when the selection changes
     <aside
       aria-label="Details"
       aria-live="polite"
       className={`${panel} pointer-events-auto flex max-h-full w-full flex-col overflow-hidden text-slate-800 shadow-lg sm:max-w-xs dark:text-slate-200`}
     >
-      {props.selection.kind === 'pair' ? (
-        <PairDetails {...props} pair={props.selection.pair} />
+      {selection.kind === "pair" ? (
+        <PairDetails
+          pair={selection.pair}
+          layer={props.layer}
+          color={props.color}
+          pairCount={props.pairs.length}
+          meta={props.meta}
+          onClose={props.onClose}
+          onSelect={props.onSelect}
+        />
       ) : (
-        <CountryDetails {...props} code={props.selection.code} name={props.selection.name} />
+        <CountryDetails
+          code={selection.code}
+          name={selection.name}
+          layer={props.layer}
+          color={props.color}
+          pairs={props.pairs}
+          meta={props.meta}
+          origins={props.origins}
+          targets={props.targets}
+          onClose={props.onClose}
+          onSelect={props.onSelect}
+        />
       )}
     </aside>
   );
 }
 
+// Title, coloured subtitle and the × button
 function PanelHeader(props: {
   title: string;
   subtitle: string;
@@ -53,7 +91,10 @@ function PanelHeader(props: {
           {props.title}
         </h2>
         <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-          <span className="size-2 shrink-0 rounded-full" style={{ background: props.color }} />
+          <span
+            className="size-2 shrink-0 rounded-full"
+            style={{ background: props.color }}
+          />
           {props.subtitle}
         </p>
       </div>
@@ -79,34 +120,42 @@ function PanelHeader(props: {
   );
 }
 
-function PairDetails({
-  pair,
-  layer,
-  color,
-  pairs,
-  meta,
-  onClose,
-  onSelect,
-}: Props & { pair: PairObservation }) {
+// ---------- A pair (origin → target) ----------
+
+function PairDetails(props: {
+  pair: PairObservation;
+  layer: Layer;
+  color: string;
+  pairCount: number;
+  meta: SourceMeta;
+  onClose: () => void;
+  onSelect: (selection: Selection) => void;
+}) {
+  const { pair, layer, color, meta } = props;
   const origin = locationName(pair.originCode, pair.originName);
   const target = locationName(pair.targetCode, pair.targetName);
-  const placeholder = isSpecialLocation(pair.originCode) || isSpecialLocation(pair.targetCode);
-  const countries = [
-    { code: pair.originCode, name: origin },
-    { code: pair.targetCode, name: target },
-  ].filter((c, i, all) => all.findIndex((x) => x.code === c.code) === i);
+  const hasPlaceholder =
+    isSpecialLocation(pair.originCode) || isSpecialLocation(pair.targetCode);
+
+  // "About <country>" buttons: origin and target (just one if both are the same country)
+  const countries = [{ code: pair.originCode, name: origin }];
+  if (pair.targetCode !== pair.originCode)
+    countries.push({ code: pair.targetCode, name: target });
 
   return (
     <>
       <PanelHeader
         title={`${origin} → ${target}`}
-        subtitle={`Rank ${pair.rank} of ${pairs.length} · ${LAYER_INFO[layer].title}`}
+        subtitle={`Rank ${pair.rank} of ${props.pairCount} · ${LAYER_INFO[layer].title}`}
         color={color}
-        onClose={onClose}
+        onClose={props.onClose}
       />
       <div className="space-y-3 overflow-y-auto px-4 py-3 text-sm">
         <p>
-          <span className="text-3xl font-semibold tabular-nums" style={{ color }}>
+          <span
+            className="text-3xl font-semibold tabular-nums"
+            style={{ color }}
+          >
             {formatValue(pair.value, meta)}
           </span>
           <span className="block text-xs text-slate-500 dark:text-slate-400">
@@ -116,21 +165,21 @@ function PairDetails({
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
           {arcMeaning(layer, origin, target)}.
         </p>
-        {placeholder && (
+        {hasPlaceholder && (
           <p className="rounded bg-slate-100 px-2 py-1.5 text-xs text-slate-600 dark:bg-slate-900 dark:text-slate-400">
-            Tor and unknown locations have no geography. On the globe they are drawn from a
-            placeholder point in Antarctica.
+            Tor and unknown locations have no geography. On the globe they are
+            drawn from a placeholder point in Antarctica.
           </p>
         )}
         <div className="flex gap-2">
-          {countries.map((c) => (
+          {countries.map((country) => (
             <button
-              key={c.code}
+              key={country.code}
               type="button"
-              onClick={() => onSelect({ kind: 'country', code: c.code, name: c.name })}
+              onClick={() => props.onSelect({ kind: "country", ...country })}
               className={`${secondaryButton} min-w-0 flex-1 truncate`}
             >
-              About {c.name}
+              About {country.name}
             </button>
           ))}
         </div>
@@ -139,55 +188,68 @@ function PairDetails({
   );
 }
 
-function CountryDetails({
-  code,
-  name,
-  layer,
-  color,
-  pairs,
-  meta,
-  origins,
-  targets,
-  onClose,
-  onSelect,
-}: Props & { code: string; name: string }) {
-  const incoming = pairs.filter((p) => p.targetCode === code);
-  const outgoing = pairs.filter((p) => p.originCode === code);
+// ---------- A country ----------
+
+function CountryDetails(props: {
+  code: string;
+  name: string;
+  layer: Layer;
+  color: string;
+  pairs: PairObservation[];
+  meta: SourceMeta;
+  origins: LocationsState;
+  targets: LocationsState;
+  onClose: () => void;
+  onSelect: (selection: Selection) => void;
+}) {
+  const { code, layer, color, pairs } = props;
+  const name = locationName(code, props.name);
+  const incoming = pairs.filter((p) => p.targetCode === code); // attacks ON this country
+  const outgoing = pairs.filter((p) => p.originCode === code); // attacks FROM this country
 
   return (
     <>
       <PanelHeader
-        title={locationName(code, name)}
+        title={name}
         subtitle={LAYER_INFO[layer].title}
         color={color}
-        onClose={onClose}
+        onClose={props.onClose}
       />
       <div className="space-y-4 overflow-y-auto px-4 py-3 text-xs">
         <dl className="space-y-1.5">
-          <RankRow label="Rank as target" state={targets} code={code} color={color} />
           <RankRow
-            label={layer === 'L3' ? 'Rank as data-center location' : 'Rank as source-IP location'}
-            state={origins}
+            label="Rank as target"
+            state={props.targets}
+            code={code}
+            color={color}
+          />
+          <RankRow
+            label={
+              layer === "L3"
+                ? "Rank as data-center location"
+                : "Rank as source-IP location"
+            }
+            state={props.origins}
             code={code}
             color={color}
           />
         </dl>
 
         <PairList
-          title={`Attacks on ${locationName(code, name)}`}
+          title={`Attacks on ${name}`}
           note={`${incoming.length} of the top ${pairs.length} pairs`}
           pairs={incoming}
-          side="origin"
-          meta={meta}
-          onSelect={onSelect}
+          show="origin"
+          meta={props.meta}
+          onSelect={props.onSelect}
         />
         <PairList
-          title={`Attacks from ${locationName(code, name)}`}
+          title={`Attacks from ${name}`}
           note={`${outgoing.length} of the top ${pairs.length} pairs`}
           pairs={outgoing}
-          side="target"
-          meta={meta}
-          onSelect={onSelect}
+          show="target"
+          meta={props.meta}
+          onSelect={props.onSelect}
         />
         {incoming.length === 0 && outgoing.length === 0 && (
           <p className="text-slate-500 dark:text-slate-400">
@@ -204,28 +266,32 @@ function CountryDetails({
   );
 }
 
+// One line such as "Rank as target   #3 · 4.21%"
 function RankRow(props: {
   label: string;
-  state: JsonState<LocationsResponse>;
+  state: LocationsState;
   code: string;
   color: string;
 }) {
-  const { state } = props;
-  let content: React.ReactNode;
-  if (state.status === 'loading' || state.status === 'idle') content = 'Loading…';
-  else if (state.status === 'error') content = 'Unavailable';
-  else {
-    const entry = state.data.data.find((l) => l.code === props.code);
-    content = entry ? (
-      <>
-        <span className="font-semibold" style={{ color: props.color }}>
-          #{entry.rank}
-        </span>{' '}
-        · {formatValue(entry.value, state.data.meta)}
-      </>
-    ) : (
-      'Not ranked'
-    );
+  const { data, error } = props.state;
+
+  let content: React.ReactNode = "Loading…";
+  if (error) {
+    content = "Unavailable";
+  } else if (data) {
+    const entry = data.data.find((location) => location.code === props.code);
+    if (!entry) {
+      content = "Not ranked";
+    } else {
+      content = (
+        <>
+          <span className="font-semibold" style={{ color: props.color }}>
+            #{entry.rank}
+          </span>{" "}
+          · {formatValue(entry.value, data.meta)}
+        </>
+      );
+    }
   }
 
   return (
@@ -236,15 +302,17 @@ function RankRow(props: {
   );
 }
 
+// A short clickable list of pairs. show = which end to name: "from X" (origin) or "to Y" (target)
 function PairList(props: {
   title: string;
   note: string;
   pairs: PairObservation[];
-  side: 'origin' | 'target';
+  show: "origin" | "target";
   meta: SourceMeta;
   onSelect: (selection: Selection) => void;
 }) {
   if (props.pairs.length === 0) return null;
+
   return (
     <section>
       <h3 className={`${fieldLabel} mb-1 flex justify-between gap-2`}>
@@ -252,22 +320,25 @@ function PairList(props: {
         <span className="font-normal">{props.note}</span>
       </h3>
       <ul className="max-h-40 space-y-px overflow-y-auto pr-1">
-        {props.pairs.map((p) => {
-          const label =
-            p.originCode === p.targetCode
-              ? 'Within the same country'
-              : props.side === 'origin'
-                ? `from ${locationName(p.originCode, p.originName)}`
-                : `to ${locationName(p.targetCode, p.targetName)}`;
+        {props.pairs.map((pair) => {
+          let label;
+          if (pair.originCode === pair.targetCode)
+            label = "Within the same country";
+          else if (props.show === "origin")
+            label = `from ${locationName(pair.originCode, pair.originName)}`;
+          else label = `to ${locationName(pair.targetCode, pair.targetName)}`;
+
           return (
-            <li key={p.rank}>
+            <li key={pair.rank}>
               <button
                 type="button"
-                onClick={() => props.onSelect({ kind: 'pair', pair: p })}
+                onClick={() => props.onSelect({ kind: "pair", pair })}
                 className="flex w-full justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-sky-500 dark:hover:bg-slate-800"
               >
                 <span className="truncate">{label}</span>
-                <span className="tabular-nums">{formatValue(p.value, props.meta)}</span>
+                <span className="tabular-nums">
+                  {formatValue(pair.value, props.meta)}
+                </span>
               </button>
             </li>
           );

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Globe, { type GlobeMethods } from 'react-globe.gl';
-import { Vector2 } from 'three';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { oceanTexture, withAlpha, type GlobePalette } from '../lib/theme';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Globe, { type GlobeMethods } from "react-globe.gl";
+import { Vector2 } from "three";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { oceanTexture, withAlpha, type GlobePalette } from "../lib/theme";
 import {
   arcMeaning,
   escapeHtml,
@@ -10,15 +10,35 @@ import {
   locationName,
   resolvePoint,
   valueCaption,
-} from '../lib/utils';
+} from "../lib/utils";
 import type {
   Centroids,
   CountryFeature,
   Layer,
   PairObservation,
-  SourceMeta,
   Selection,
-} from '../types';
+  SourceMeta,
+} from "../types";
+
+// ============================================================================================
+// The 3D globe, drawn with react-globe.gl (which uses three.js / WebGL).
+//
+// We hand the globe lists of things to draw, one list per "layer" of the globe:
+//   polygonsData  the countries (raised 3D shapes)
+//   arcsData      the attack arcs (each pair is drawn twice: a soft glow + a bright moving laser)
+//   ringsData     pulsing rings where attacks land (targets)
+//   pointsData    small dots at origins and targets
+// For each list we also pass "accessor" functions: the globe calls them for every item to ask
+// "what colour / size / label should this item have?".
+//
+// Performance note: react-globe.gl re-processes a whole list every time one of its accessor
+// functions is a NEW function. In React, a function written inside a component is new on every
+// render. So:
+//   - accessors that only look at the item live OUTSIDE the component (see the bottom of the file)
+//   - accessors that also use state are wrapped in useCallback, which keeps the same function
+//     until something in its [dependency list] changes
+// This way, hovering one arc only recolours arcs, instead of rebuilding all ~400 of them.
+// ============================================================================================
 
 interface Props {
   layer: Layer;
@@ -28,53 +48,49 @@ interface Props {
   centroids: Centroids;
   palette: GlobePalette;
   selection: Selection | null;
-  animate: boolean;
-  // Animation speed: 1 = normal, 2 = twice as fast, 0.5 = half speed.
-  speed: number;
-  rotate: boolean;
-  // Bloom glow on (only takes effect when the palette supports it, i.e. dark theme).
-  glow: boolean;
+  animate: boolean; // moving lasers and pulsing rings on/off
+  speed: number; // animation speed: 1 = normal, 2 = twice as fast, 0.5 = half speed
+  rotate: boolean; // slow automatic spin on/off
+  glow: boolean; // bloom glow on (only works when the palette has bloom, i.e. dark theme)
   onSelect: (selection: Selection) => void;
-  onUserInteract: () => void;
+  onUserInteract: () => void; // the visitor grabbed the globe (App stops the auto-spin)
 }
 
-// Each pair is drawn twice: a wide, soft "glow" tube (which is also the easy-to-hit click and
-// hover target) and a thinner, bright "laser" whose dashes travel from origin to target.
-interface ArcDatum {
-  kind: 'glow' | 'laser';
+// One item in arcsData
+interface ArcItem {
+  kind: "glow" | "laser"; // glow = wide soft tube (also the hover/click target); laser = moving streak
   pair: PairObservation;
   startLat: number;
   startLng: number;
   endLat: number;
   endLng: number;
-  stroke: number;
-  phase: number;
-  placeholder: boolean;
+  stroke: number; // thickness
+  phase: number; // 0..1, where along the arc this laser starts (so lasers don't fire in sync)
+  placeholder: boolean; // Tor / unknown end: drawn grey
 }
 
-interface SpotDatum {
+// One item in pointsData / ringsData: a country as an origin or as a target
+interface SpotItem {
   code: string;
   name: string;
   lat: number;
   lng: number;
-  role: 'target' | 'origin';
-  total: number; // sum of the layer's pair values involving this spot (same units, same layer)
-  rel: number; // total / largest total, 0..1
+  role: "target" | "origin";
+  total: number; // sum of the values of all pairs this country is in (in this role)
+  rel: number; // total compared with the biggest spot of the same role: 0..1
   placeholder: boolean;
 }
 
-const DEFAULT_VIEW = { lat: 25, lng: -20, altitude: 2.3 };
-// On narrow (phone) screens start further away, so the whole globe fits.
-const NARROW_VIEW_ALTITUDE = 3.6;
+// Camera positions. altitude = distance from the surface, in globe radiuses.
+const START_VIEW = { lat: 25, lng: -20, altitude: 2.3 };
+const PHONE_START_ALTITUDE = 3.6; // further away on narrow screens, so the whole globe fits
 const COUNTRY_VIEW_ALTITUDE = 1.5;
 
-// react-globe.gl passes data back as `object`; these narrow it to our types.
-const asArc = (d: object) => d as ArcDatum;
-const asSpot = (d: object) => d as SpotDatum;
-const asCountry = (d: object) => d as CountryFeature;
-
-// Stable pseudo-random 0..1 from a number, so lasers don't all fire in sync.
-const phaseOf = (n: number) => (Math.sin(n * 12.9898) * 43758.5453) % 1;
+// react-globe.gl gives each item back to our accessors as a plain `object`.
+// These tell TypeScript which of our item types it really is.
+const asArc = (item: object) => item as ArcItem;
+const asSpot = (item: object) => item as SpotItem;
+const asCountry = (item: object) => item as CountryFeature;
 
 export function ThreatGlobe({
   layer,
@@ -91,237 +107,197 @@ export function ThreatGlobe({
   onSelect,
   onUserInteract,
 }: Props) {
+  // globeRef.current = the globe's own methods (camera, controls, lights, ...), once it exists
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [ready, setReady] = useState(false);
-  const [hovered, setHovered] = useState<string | null>(null);
-  const [hoveredArc, setHoveredArc] = useState<number | null>(null);
+  const [ready, setReady] = useState(false); // true once the globe has finished setting up
+  const [hoveredCountry, setHoveredCountry] = useState<string | null>(null); // country code
+  const [hoveredArc, setHoveredArc] = useState<number | null>(null); // rank of the hovered pair
 
   const color = palette.layer[layer];
+  // Painting the sea is slow-ish, so only redo it when the palette (theme) changes
   const texture = useMemo(() => oceanTexture(palette), [palette]);
 
-  // Keep the canvas the size of its container.
+  // ---------- Setting up the globe ----------
+
+  // Keep the canvas the same size as its container (the whole screen)
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    const element = containerRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      setSize({ width: element.clientWidth, height: element.clientHeight });
     });
-    observer.observe(el);
+    observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
-  // Initial camera, auto-rotation, and "user grabbed the globe" detection.
+  // Once ready: starting camera, sharpness, spin speed, and "the visitor grabbed the globe"
   useEffect(() => {
     const globe = globeRef.current;
     if (!ready || !globe) return;
-    const narrow = window.innerWidth < 640;
+
+    const isPhone = window.innerWidth < 640;
     globe.pointOfView(
-      narrow ? { ...DEFAULT_VIEW, altitude: NARROW_VIEW_ALTITUDE } : DEFAULT_VIEW,
+      isPhone ? { ...START_VIEW, altitude: PHONE_START_ALTITUDE } : START_VIEW,
       0,
     );
-    // High-DPI screens (2–3×) would render, and bloom, 4–9× the pixels; 1.5× looks the same
-    // on a moving 3D scene and keeps frames smooth.
+
+    // High-DPI screens (2–3×) would draw 4–9× the pixels. 1.5× looks the same on a moving
+    // 3D scene and keeps the animation smooth.
     globe.renderer().setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    const controls = globe.controls();
+
+    const controls = globe.controls(); // the mouse/touch controls
     controls.autoRotateSpeed = 0.35;
-    controls.addEventListener('start', onUserInteract);
-    return () => controls.removeEventListener('start', onUserInteract);
+    controls.addEventListener("start", onUserInteract); // 'start' = the visitor started dragging
+    return () => controls.removeEventListener("start", onUserInteract);
   }, [ready, onUserInteract]);
 
+  // Auto-spin on/off
   useEffect(() => {
     const globe = globeRef.current;
     if (ready && globe) globe.controls().autoRotate = rotate;
   }, [ready, rotate]);
 
-  // Theme-specific lighting: the light theme needs more ambient light so it does not shade grey.
+  // Lighting for the theme (the light theme needs more light, or the globe looks grey)
   useEffect(() => {
     const globe = globeRef.current;
     if (!ready || !globe) return;
     for (const light of globe.lights()) {
-      if (light.type === 'AmbientLight') light.intensity = palette.ambientLight;
-      if (light.type === 'DirectionalLight') light.intensity = palette.sunLight;
+      if (light.type === "AmbientLight") light.intensity = palette.ambientLight;
+      if (light.type === "DirectionalLight") light.intensity = palette.sunLight;
     }
   }, [ready, palette]);
 
-  // Bloom: bright laser streaks and rings glow, like light on a dark screen (dark theme only).
+  // Bloom: makes bright lasers and rings glow, like light on a dark screen (dark theme only).
+  // three.js draws the scene, then this extra "pass" adds the glow on top.
   const bloom = glow ? palette.bloom : null;
   useEffect(() => {
     const globe = globeRef.current;
     if (!ready || !globe || !bloom || size.width === 0) return;
     const composer = globe.postProcessingComposer();
-    const pass = new UnrealBloomPass(
+    const bloomPass = new UnrealBloomPass(
       new Vector2(size.width, size.height),
       bloom.strength,
       bloom.radius,
       bloom.threshold,
     );
-    composer.addPass(pass);
+    composer.addPass(bloomPass);
+    // Cleanup: remove it again when glow is turned off, the theme changes, or the size changes
     return () => {
-      composer.removePass(pass);
-      pass.dispose();
+      composer.removePass(bloomPass);
+      bloomPass.dispose();
     };
   }, [ready, bloom, size.width, size.height]);
 
-  // Fly to a country when it is selected.
-  const selectedCode = selection?.kind === 'country' ? selection.code : null;
+  // Fly the camera to whatever was selected
   useEffect(() => {
     const globe = globeRef.current;
-    if (!ready || !globe || !selectedCode) return;
-    const point = resolvePoint(selectedCode, centroids);
-    if (point) globe.pointOfView({ ...point, altitude: COUNTRY_VIEW_ALTITUDE }, 1000);
-  }, [ready, selectedCode, centroids]);
+    if (!ready || !globe || !selection) return;
 
-  // Fly to a selected pair, so its arc is in view (it may be on the far side of the globe).
-  const selectedPair = selection?.kind === 'pair' ? selection.pair : null;
-  useEffect(() => {
-    const globe = globeRef.current;
-    if (!ready || !globe || !selectedPair) return;
-    const a = resolvePoint(selectedPair.originCode, centroids);
-    const b = resolvePoint(selectedPair.targetCode, centroids);
-    if (a && b) globe.pointOfView(viewOfArc(a, b), 1000);
-  }, [ready, selectedPair, centroids]);
+    if (selection.kind === "country") {
+      const point = resolvePoint(selection.code, centroids);
+      if (point)
+        globe.pointOfView({ ...point, altitude: COUNTRY_VIEW_ALTITUDE }, 1000);
+    } else {
+      // A pair: look at the middle of its arc (it may be on the far side of the globe)
+      const start = resolvePoint(selection.pair.originCode, centroids);
+      const end = resolvePoint(selection.pair.targetCode, centroids);
+      if (start && end) globe.pointOfView(viewOfArc(start, end), 1000);
+    }
+  }, [ready, selection, centroids]);
 
-  // --- Data for the layers --------------------------------------------------------------
+  // ---------- What to draw ----------
 
-  const { arcs, spots } = useMemo(() => {
-    const maxValue = Math.max(...pairs.map((p) => p.value), Number.EPSILON);
-    const arcs: ArcDatum[] = [];
-    const totals = new Map<string, Omit<SpotDatum, 'rel'>>();
+  // Turn the pairs into arcs and spots (only redone when the data changes)
+  const { arcs, spots } = useMemo(
+    () => buildGlobeData(pairs, centroids),
+    [pairs, centroids],
+  );
 
-    const addSpot = (code: string, name: string, role: SpotDatum['role'], value: number) => {
-      const point = resolvePoint(code, centroids);
-      if (!point) return;
-      const key = `${role}:${code}`;
-      const prev = totals.get(key);
-      totals.set(key, {
-        code,
-        name: locationName(code, name),
-        lat: point.lat,
-        lng: point.lng,
-        role,
-        total: (prev?.total ?? 0) + value,
-        placeholder: point.placeholder,
-      });
-    };
-
+  // Countries that appear in the current pairs get a slightly lighter top
+  const activeCodes = useMemo(() => {
+    const codes = new Set<string>();
     for (const pair of pairs) {
-      addSpot(pair.targetCode, pair.targetName, 'target', pair.value);
-      addSpot(pair.originCode, pair.originName, 'origin', pair.value);
+      codes.add(pair.originCode);
+      codes.add(pair.targetCode);
+    }
+    return codes;
+  }, [pairs]);
 
-      // Same-country pairs can't be an arc; they show as the target's ring.
-      if (pair.originCode === pair.targetCode) continue;
-      const start = resolvePoint(pair.originCode, centroids);
-      const end = resolvePoint(pair.targetCode, centroids);
-      if (!start || !end) continue;
+  // With something selected, only ITS arcs, rings and dots are drawn: the same globe, filtered.
+  const selectedCode = selection?.kind === "country" ? selection.code : null;
+  const selectedRank = selection?.kind === "pair" ? selection.pair.rank : null;
 
-      const base = {
-        pair,
-        startLat: start.lat,
-        startLng: start.lng,
-        endLat: end.lat,
-        endLng: end.lng,
-        phase: Math.abs(phaseOf(pair.rank)),
-        placeholder: start.placeholder || end.placeholder,
-      };
-      const share = Math.sqrt(pair.value / maxValue); // 0..1, sqrt so small pairs stay visible
-      arcs.push(
-        { ...base, kind: 'glow', stroke: 0.8 + 2.4 * share },
-        { ...base, kind: 'laser', stroke: 0.3 + 1.1 * share },
-      );
+  const { shownArcs, shownSpots } = useMemo(() => {
+    if (selectedCode === null && selectedRank === null)
+      return { shownArcs: arcs, shownSpots: spots };
+
+    // Is this pair part of the selection?
+    const isSelected = (pair: PairObservation) =>
+      selectedCode !== null
+        ? pair.originCode === selectedCode || pair.targetCode === selectedCode
+        : pair.rank === selectedRank;
+
+    // Spots to keep, as "role:code" keys, e.g. "target:US"
+    const keep = new Set<string>();
+    for (const pair of pairs.filter(isSelected)) {
+      keep.add(`target:${pair.targetCode}`);
+      keep.add(`origin:${pair.originCode}`);
     }
 
-    const list = [...totals.values()];
-    const maxTotal = (role: SpotDatum['role']) =>
-      Math.max(...list.filter((s) => s.role === role).map((s) => s.total), Number.EPSILON);
-    const maxTarget = maxTotal('target');
-    const maxOrigin = maxTotal('origin');
-    const spots: SpotDatum[] = list.map((s) => ({
-      ...s,
-      rel: s.total / (s.role === 'target' ? maxTarget : maxOrigin),
-    }));
-    return { arcs, spots };
-  }, [pairs, centroids]);
+    return {
+      shownArcs: arcs.filter((arc) => isSelected(arc.pair)),
+      shownSpots: spots.filter((spot) => keep.has(`${spot.role}:${spot.code}`)),
+    };
+  }, [arcs, spots, pairs, selectedCode, selectedRank]);
 
-  // Countries that appear in the current pairs get a slightly lighter cap.
-  const activeCodes = useMemo(
-    () => new Set(pairs.flatMap((p) => [p.originCode, p.targetCode])),
-    [pairs],
+  // Rings pulse at targets only, and only while animation is on
+  const shownRings = useMemo(
+    () => (animate ? shownSpots.filter((spot) => spot.role === "target") : []),
+    [animate, shownSpots],
   );
 
-  // --- Layer accessors ---------------------------------------------------------------------
-  // react-globe.gl re-processes a whole layer whenever one of its accessor props changes
-  // identity, so every accessor is memoised with only the state it really depends on.
-  // Hovering then touches just the hovered objects instead of rebuilding all ~400 arcs.
+  // ---------- Accessors that use state (see the performance note at the top) ----------
 
-  const selectedPairRank = selection?.kind === 'pair' ? selection.pair.rank : null;
-  const filtering = selectedCode !== null || selectedPairRank !== null;
-
-  // Is this pair part of the selection? With nothing selected, every pair is.
-  const isInvolved = useCallback(
-    (pair: PairObservation) => {
-      if (selectedCode) return pair.originCode === selectedCode || pair.targetCode === selectedCode;
-      if (selectedPairRank !== null) return pair.rank === selectedPairRank;
-      return true;
-    },
-    [selectedCode, selectedPairRank],
-  );
-
-  // With a selection, only its arcs, rings and dots are drawn: the same globe, filtered.
-  const shownArcs = useMemo(
-    () => (filtering ? arcs.filter((a) => isInvolved(a.pair)) : arcs),
-    [arcs, filtering, isInvolved],
-  );
-  const shownSpots = useMemo(() => {
-    if (!filtering) return spots;
-    const keep = new Set(
-      pairs.filter(isInvolved).flatMap((p) => [`target:${p.targetCode}`, `origin:${p.originCode}`]),
-    );
-    return spots.filter((s) => keep.has(`${s.role}:${s.code}`));
-  }, [spots, pairs, filtering, isInvolved]);
-  const shownTargets = useMemo(() => shownSpots.filter((s) => s.role === 'target'), [shownSpots]);
-
-  // Hover only brightens the hovered arc, so just two arcs change colour per hover.
+  // Arc colours: a gradient [colour at origin, colour at target].
+  // Hovering brightens only the hovered pair's glow, so just two arcs change per hover.
   const arcColor = useCallback(
-    (d: object) => {
-      const arc = asArc(d);
-      const c = arc.placeholder ? palette.placeholder : color;
-      const isHovered = hoveredArc === arc.pair.rank;
-      // Selected arcs use exactly the default colours; only hovering brightens the glow.
-      const [a0, a1] =
-        arc.kind === 'glow' ? (isHovered ? [0.35, 0.7] : palette.glowAlpha) : palette.laserAlpha;
-      return [withAlpha(c, a0), withAlpha(c, a1)];
+    (item: object) => {
+      const arc = asArc(item);
+      const base = arc.placeholder ? palette.placeholder : color;
+      let alphas = palette.laserAlpha;
+      if (arc.kind === "glow") {
+        alphas = hoveredArc === arc.pair.rank ? [0.35, 0.7] : palette.glowAlpha;
+      }
+      return [withAlpha(base, alphas[0]), withAlpha(base, alphas[1])];
     },
     [palette, color, hoveredArc],
   );
 
-  // Time for one laser streak to travel its arc (ms); a higher speed means less time.
+  // How long one laser streak takes to travel its arc, in ms (0 = not moving).
+  // Each laser gets a slightly different time; a higher speed means less time.
   const arcDashAnimateTime = useCallback(
-    (d: object) =>
-      asArc(d).kind === 'glow' || !animate ? 0 : (1300 + asArc(d).phase * 900) / speed,
+    (item: object) => {
+      const arc = asArc(item);
+      if (arc.kind === "glow" || !animate) return 0;
+      return (1300 + arc.phase * 900) / speed;
+    },
     [animate, speed],
   );
-  const ringPropagationSpeed = useCallback(
-    (d: object) => (1.2 + 1.8 * asSpot(d).rel) * speed,
-    [speed],
-  );
-  const ringRepeatPeriod = useCallback(
-    (d: object) => (1400 - 600 * asSpot(d).rel) / speed,
-    [speed],
-  );
 
+  // Tooltip when hovering an arc (HTML text; names are escaped, see escapeHtml)
   const arcLabel = useCallback(
-    (d: object) => {
-      const pair = asArc(d).pair;
+    (item: object) => {
+      const arc = asArc(item);
+      const pair = arc.pair;
       const origin = locationName(pair.originCode, pair.originName);
       const target = locationName(pair.targetCode, pair.targetName);
       const value = meta ? formatValue(pair.value, meta) : String(pair.value);
-      const caption = meta ? valueCaption(meta, layer) : '';
-      const note = asArc(d).placeholder
+      const caption = meta ? valueCaption(meta, layer) : "";
+      const note = arc.placeholder
         ? '<div class="tt-note">No geographic location: drawn from a placeholder point in Antarctica.</div>'
-        : '';
+        : "";
       return `<div class="tt">
         <div class="tt-title">#${pair.rank} · ${escapeHtml(origin)} → ${escapeHtml(target)}</div>
         <div class="tt-value">${escapeHtml(value)} <span>${escapeHtml(caption)}</span></div>
@@ -332,100 +308,133 @@ export function ThreatGlobe({
     [meta, layer],
   );
 
-  const onArcHover = useCallback(
-    (d: object | null) => setHoveredArc(d ? asArc(d).pair.rank : null),
-    [],
-  );
+  const onArcHover = useCallback((item: object | null) => {
+    setHoveredArc(item ? asArc(item).pair.rank : null);
+  }, []);
+
   const onArcClick = useCallback(
-    (d: object) => onSelect({ kind: 'pair', pair: asArc(d).pair }),
+    (item: object) => onSelect({ kind: "pair", pair: asArc(item).pair }),
     [onSelect],
   );
 
+  // Countries: the selected one is raised highest, the hovered one a little
   const polygonAltitude = useCallback(
-    (d: object) => {
-      const code = asCountry(d).properties.code;
+    (item: object) => {
+      const code = asCountry(item).properties.code;
       if (code === selectedCode) return 0.035;
-      if (code === hovered) return 0.024;
+      if (code === hoveredCountry) return 0.024;
       return 0.012;
     },
-    [selectedCode, hovered],
+    [selectedCode, hoveredCountry],
   );
+
   const polygonCapColor = useCallback(
-    (d: object) => {
-      const code = asCountry(d).properties.code;
+    (item: object) => {
+      const code = asCountry(item).properties.code;
       if (code === selectedCode) return withAlpha(color, 0.45);
-      if (code === hovered) return palette.landCapHover;
-      return activeCodes.has(code) ? palette.landCapActive : palette.landCap;
+      if (code === hoveredCountry) return palette.landCapHover;
+      if (activeCodes.has(code)) return palette.landCapActive;
+      return palette.landCap;
     },
-    [selectedCode, hovered, color, palette, activeCodes],
+    [selectedCode, hoveredCountry, color, palette, activeCodes],
   );
+
   const polygonSideColor = useCallback(() => palette.landSide, [palette]);
   const polygonStrokeColor = useCallback(() => palette.landStroke, [palette]);
-  const onPolygonHover = useCallback(
-    (d: object | null) => setHovered(d ? asCountry(d).properties.code : null),
-    [],
-  );
+
+  const onPolygonHover = useCallback((item: object | null) => {
+    setHoveredCountry(item ? asCountry(item).properties.code : null);
+  }, []);
+
   const onPolygonClick = useCallback(
-    (d: object) => {
-      const f = asCountry(d);
-      onSelect({ kind: 'country', code: f.properties.code, name: f.properties.name });
+    (item: object) => {
+      const country = asCountry(item);
+      onSelect({
+        kind: "country",
+        code: country.properties.code,
+        name: country.properties.name,
+      });
     },
     [onSelect],
   );
 
+  // Rings: the globe calls the returned function with t = 0 (centre) … 1 (edge), so they fade out
   const ringColor = useCallback(
-    (d: object) => {
-      const c = asSpot(d).placeholder ? palette.placeholder : color;
-      return (t: number) => withAlpha(c, Math.sqrt(1 - t));
+    (item: object) => {
+      const base = asSpot(item).placeholder ? palette.placeholder : color;
+      return (t: number) => withAlpha(base, Math.sqrt(1 - t));
     },
     [palette, color],
   );
 
+  // Ring speed and how often a new ring starts: bigger targets pulse faster
+  const ringPropagationSpeed = useCallback(
+    (item: object) => (1.2 + 1.8 * asSpot(item).rel) * speed,
+    [speed],
+  );
+  const ringRepeatPeriod = useCallback(
+    (item: object) => (1400 - 600 * asSpot(item).rel) / speed,
+    [speed],
+  );
+
+  // Dots: full colour at targets, fainter at origins
   const pointColor = useCallback(
-    (d: object) => {
-      const s = asSpot(d);
-      const c = s.placeholder ? palette.placeholder : color;
-      return s.role === 'target' ? c : withAlpha(c, 0.55);
+    (item: object) => {
+      const spot = asSpot(item);
+      const base = spot.placeholder ? palette.placeholder : color;
+      return spot.role === "target" ? base : withAlpha(base, 0.55);
     },
     [palette, color],
   );
+
+  // Tooltip when hovering a dot
   const pointLabel = useCallback(
-    (d: object) => {
-      const s = asSpot(d);
-      const sameCountry =
-        s.role === 'target'
-          ? pairs.find((p) => p.originCode === s.code && p.targetCode === s.code)
-          : undefined;
+    (item: object) => {
+      const spot = asSpot(item);
+      const roleText = spot.role === "target" ? "Target" : "Origin";
       const lines = [
-        `<div class="tt-title">${escapeHtml(s.name)}</div>`,
-        `<div class="tt-text">${s.role === 'target' ? 'Target' : 'Origin'} in the top ${pairs.length} ${layer} pairs shown</div>`,
+        `<div class="tt-title">${escapeHtml(spot.name)}</div>`,
+        `<div class="tt-text">${roleText} in the top ${pairs.length} ${layer} pairs shown</div>`,
       ];
+
+      // A pair inside one country (e.g. US → US) has no arc, so mention it on the target's dot
+      const sameCountry =
+        spot.role === "target"
+          ? pairs.find(
+              (p) => p.originCode === spot.code && p.targetCode === spot.code,
+            )
+          : undefined;
       if (sameCountry && meta) {
+        const value = `${formatValue(sameCountry.value, meta)} ${valueCaption(meta, layer)}`;
         lines.push(
-          `<div class="tt-text">Same-country pair: ${escapeHtml(formatValue(sameCountry.value, meta))} ${escapeHtml(valueCaption(meta, layer))}</div>`,
+          `<div class="tt-text">Same-country pair: ${escapeHtml(value)}</div>`,
         );
       }
-      if (s.placeholder) {
-        lines.push('<div class="tt-note">Placeholder point: this location has no geography.</div>');
+
+      if (spot.placeholder) {
+        lines.push(
+          '<div class="tt-note">Placeholder point: this location has no geography.</div>',
+        );
       }
       lines.push('<div class="tt-hint">Click for details</div>');
-      return `<div class="tt">${lines.join('')}</div>`;
+      return `<div class="tt">${lines.join("")}</div>`;
     },
     [pairs, layer, meta],
   );
+
   const onPointClick = useCallback(
-    (d: object) => {
-      const s = asSpot(d);
-      onSelect({ kind: 'country', code: s.code, name: s.name });
+    (item: object) => {
+      const spot = asSpot(item);
+      onSelect({ kind: "country", code: spot.code, name: spot.name });
     },
     [onSelect],
   );
 
-  const ringsData = useMemo(() => (animate ? shownTargets : []), [animate, shownTargets]);
   const onGlobeReady = useCallback(() => setReady(true), []);
 
   return (
     <div ref={containerRef} className="globe-area absolute inset-0">
+      {/* Wait until we know the size, so the globe isn't drawn at 0 × 0 first */}
       {size.width > 0 && (
         <Globe
           ref={globeRef}
@@ -437,7 +446,7 @@ export function ThreatGlobe({
           showAtmosphere
           atmosphereColor={palette.atmosphere}
           atmosphereAltitude={0.18}
-          // Hit-test only what can be hovered (skips the thin laser streaks)
+          // Only check what can be hovered (skips the thin laser streaks)
           pointerEventsFilter={isInteractive}
           // Raised 3D countries
           polygonsData={countries}
@@ -450,7 +459,7 @@ export function ThreatGlobe({
           polygonLabel={polygonLabel}
           onPolygonHover={onPolygonHover}
           onPolygonClick={onPolygonClick}
-          // Laser arcs: a wide soft glow (easy to hover/click) plus bright streaks firing along it
+          // Attack arcs: a wide soft glow (easy to hover/click) plus a bright streak moving along it
           arcsData={shownArcs}
           arcColor={arcColor}
           arcStroke={arcStroke}
@@ -465,15 +474,14 @@ export function ThreatGlobe({
           arcLabel={arcLabel}
           onArcHover={onArcHover}
           onArcClick={onArcClick}
-          // Impact rings: concentric pulses at each target, larger for bigger shares
-          ringsData={ringsData}
-          // Above the raised countries (max 0.035), otherwise the land hides the rings
-          ringAltitude={0.04}
+          // Impact rings: pulses at each target, bigger for bigger shares
+          ringsData={shownRings}
+          ringAltitude={0.04} // above the raised countries (max 0.035), or the land hides them
           ringColor={ringColor}
           ringMaxRadius={ringMaxRadius}
           ringPropagationSpeed={ringPropagationSpeed}
           ringRepeatPeriod={ringRepeatPeriod}
-          // Glowing dots: bright at targets, small at origins (also click targets for small countries)
+          // Dots: bright at targets, small at origins (also easy click targets for small countries)
           pointsData={shownSpots}
           pointColor={pointColor}
           pointAltitude={pointAltitude}
@@ -487,44 +495,158 @@ export function ThreatGlobe({
   );
 }
 
-// Accessors that depend only on the datum live outside the component, so they never change.
-const arcStroke = (d: object) => asArc(d).stroke;
-const arcDashLength = (d: object) => (asArc(d).kind === 'glow' ? 1 : 0.14);
-const arcDashGap = (d: object) => (asArc(d).kind === 'glow' ? 0 : 0.6);
-const arcDashInitialGap = (d: object) => (asArc(d).kind === 'glow' ? 0 : asArc(d).phase);
-const ringMaxRadius = (d: object) => 2 + 6 * Math.sqrt(asSpot(d).rel);
-const pointAltitude = (d: object) => (asSpot(d).role === 'target' ? 0.02 : 0.013);
-const pointRadius = (d: object) =>
-  asSpot(d).role === 'target' ? 0.35 + 0.5 * asSpot(d).rel : 0.22;
-const polygonLabel = (d: object) =>
-  `<div class="tt"><div class="tt-title">${escapeHtml(asCountry(d).properties.name)}</div><div class="tt-hint">Click for details</div></div>`;
+// ---------- Accessors that only look at the item (outside the component, so they never change) ----------
 
-// Skip the thin laser streaks when hit-testing: the wide glow tube of the same pair is the
-// hover/click target, so this halves the arc geometry tested on every pointer move.
-// Objects without data (the globe sphere) stay testable so it still blocks arcs behind it.
-const isInteractive = (_obj: unknown, data?: object) =>
-  !(data && 'kind' in data && (data as ArcDatum).kind === 'laser');
+const arcStroke = (item: object) => asArc(item).stroke;
+
+// The glow is one solid tube (dash = whole length, no gap).
+// The laser is a short dash (14% of the arc) followed by a long gap, starting at its own phase.
+const arcDashLength = (item: object) =>
+  asArc(item).kind === "glow" ? 1 : 0.14;
+const arcDashGap = (item: object) => (asArc(item).kind === "glow" ? 0 : 0.6);
+const arcDashInitialGap = (item: object) =>
+  asArc(item).kind === "glow" ? 0 : asArc(item).phase;
+
+const ringMaxRadius = (item: object) => 2 + 6 * Math.sqrt(asSpot(item).rel);
+
+const pointAltitude = (item: object) =>
+  asSpot(item).role === "target" ? 0.02 : 0.013;
+
+const pointRadius = (item: object) => {
+  const spot = asSpot(item);
+  return spot.role === "target" ? 0.35 + 0.5 * spot.rel : 0.22;
+};
+
+const polygonLabel = (item: object) => {
+  const name = escapeHtml(asCountry(item).properties.name);
+  return `<div class="tt"><div class="tt-title">${name}</div><div class="tt-hint">Click for details</div></div>`;
+};
+
+// Which 3D objects the mouse should check. Lasers are skipped: the wide glow of the same pair is
+// the hover/click target anyway, and this halves the work on every mouse move.
+// Objects without data (the globe sphere itself) stay checked, so it still blocks arcs behind it.
+function isInteractive(_object: unknown, data?: object) {
+  if (!data) return true;
+  return (data as ArcItem).kind !== "laser";
+}
+
+// ---------- Plain helper functions ----------
+
+// A "random-looking" number from 0 to 1 that is always the same for the same rank.
+// (A well-known trick: take the decimal part of a big multiple of sin().) It gives each laser
+// its own starting point, so they don't all fire in sync, and it doesn't change between renders.
+function phaseOf(rank: number) {
+  return Math.abs((Math.sin(rank * 12.9898) * 43758.5453) % 1);
+}
+
+// Turn the list of pairs into what the globe draws:
+//   arcs   two per pair (glow + laser), skipping pairs we can't place on the map
+//   spots  one per country per role, with the total of all its pairs
+function buildGlobeData(pairs: PairObservation[], centroids: Centroids) {
+  const biggestValue = Math.max(...pairs.map((p) => p.value), Number.EPSILON); // EPSILON: never 0
+  const arcs: ArcItem[] = [];
+  const spotsByKey = new Map<string, SpotItem>(); // key "role:code", e.g. "target:US"
+
+  // Add a pair's value to a country's spot (creating the spot the first time)
+  function addToSpot(
+    code: string,
+    name: string,
+    role: "target" | "origin",
+    value: number,
+  ) {
+    const point = resolvePoint(code, centroids);
+    if (!point) return; // no coordinates: table only
+
+    const key = `${role}:${code}`;
+    const spot = spotsByKey.get(key);
+    if (spot) {
+      spot.total += value;
+      return;
+    }
+    spotsByKey.set(key, {
+      code,
+      name: locationName(code, name),
+      lat: point.lat,
+      lng: point.lng,
+      role,
+      total: value,
+      rel: 0, // filled in below, once all totals are known
+      placeholder: point.placeholder,
+    });
+  }
+
+  for (const pair of pairs) {
+    addToSpot(pair.targetCode, pair.targetName, "target", pair.value);
+    addToSpot(pair.originCode, pair.originName, "origin", pair.value);
+
+    // A pair inside one country can't be an arc; it shows as that country's ring instead
+    if (pair.originCode === pair.targetCode) continue;
+
+    const start = resolvePoint(pair.originCode, centroids);
+    const end = resolvePoint(pair.targetCode, centroids);
+    if (!start || !end) continue;
+
+    // Thickness: square root, so small pairs stay visible next to big ones (0..1)
+    const share = Math.sqrt(pair.value / biggestValue);
+    const arc = {
+      pair,
+      startLat: start.lat,
+      startLng: start.lng,
+      endLat: end.lat,
+      endLng: end.lng,
+      phase: phaseOf(pair.rank),
+      placeholder: start.placeholder || end.placeholder,
+    };
+    arcs.push({ ...arc, kind: "glow", stroke: 0.8 + 2.4 * share });
+    arcs.push({ ...arc, kind: "laser", stroke: 0.3 + 1.1 * share });
+  }
+
+  // rel = each spot's total compared with the biggest spot of the same role (0..1)
+  const spots = [...spotsByKey.values()];
+  const biggestTotal = (role: "target" | "origin") =>
+    Math.max(
+      ...spots.filter((s) => s.role === role).map((s) => s.total),
+      Number.EPSILON,
+    );
+  const biggestTarget = biggestTotal("target");
+  const biggestOrigin = biggestTotal("origin");
+  for (const spot of spots) {
+    spot.rel =
+      spot.total / (spot.role === "target" ? biggestTarget : biggestOrigin);
+  }
+
+  return { arcs, spots };
+}
 
 // A camera position above the middle of an arc, far enough away to see the whole arc.
-function viewOfArc(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const toVector = ({ lat, lng }: { lat: number; lng: number }) => {
+// (Latitude/longitude can't simply be averaged on a sphere, e.g. across the 180° line, so we
+// turn both ends into 3D points, add them, and turn the sum back into latitude/longitude.)
+function viewOfArc(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+) {
+  const toPoint = (lat: number, lng: number) => {
     const latRad = (lat * Math.PI) / 180;
     const lngRad = (lng * Math.PI) / 180;
-    return [
-      Math.cos(latRad) * Math.cos(lngRad),
-      Math.cos(latRad) * Math.sin(lngRad),
-      Math.sin(latRad),
-    ] as const;
+    return {
+      x: Math.cos(latRad) * Math.cos(lngRad),
+      y: Math.cos(latRad) * Math.sin(lngRad),
+      z: Math.sin(latRad),
+    };
   };
-  const [x1, y1, z1] = toVector(a);
-  const [x2, y2, z2] = toVector(b);
-  const angle = Math.acos(Math.min(1, x1 * x2 + y1 * y2 + z1 * z2)); // 0 … π radians apart
-  const [x, y, z] = [x1 + x2, y1 + y2, z1 + z2];
-  const length = Math.hypot(x, y, z);
-  if (length < 1e-6) return { ...a, altitude: 3 }; // opposite sides of the Earth
+  const p1 = toPoint(a.lat, a.lng);
+  const p2 = toPoint(b.lat, b.lng);
+
+  // How far apart the two ends are, as an angle (0 … π)
+  const angle = Math.acos(Math.min(1, p1.x * p2.x + p1.y * p2.y + p1.z * p2.z));
+
+  const middle = { x: p1.x + p2.x, y: p1.y + p2.y, z: p1.z + p2.z };
+  const length = Math.hypot(middle.x, middle.y, middle.z);
+  if (length < 1e-6) return { lat: a.lat, lng: a.lng, altitude: 3 }; // exact opposite sides of the Earth
+
   return {
-    lat: (Math.asin(z / length) * 180) / Math.PI,
-    lng: (Math.atan2(y, x) * 180) / Math.PI,
-    altitude: 1.4 + angle * 0.55,
+    lat: (Math.asin(middle.z / length) * 180) / Math.PI,
+    lng: (Math.atan2(middle.y, middle.x) * 180) / Math.PI,
+    altitude: 1.4 + angle * 0.55, // further away for longer arcs
   };
 }
