@@ -3,9 +3,13 @@
 A web app that visualises **Cloudflare Radar's aggregated DDoS attack data** on a 3D globe.
 Arcs show reported origin → target relationships between countries. They are **not** live traffic.
 
-**Live:** _link added after deployment_
+[![CI](https://github.com/the-avc/ThreatScope/actions/workflows/ci.yml/badge.svg)](https://github.com/the-avc/ThreatScope/actions/workflows/ci.yml)
 
-<!-- GIF of the app goes here after deployment: ![ThreatScope demo](docs/demo.gif) -->
+**Live:** https://threat-scope-seven.vercel.app
+
+![ThreatScope demo: a 3D globe with glowing attack arcs between countries](docs/demo.gif)
+
+Made by [the-avc](https://github.com/the-avc).
 
 ## What you see
 
@@ -200,6 +204,21 @@ encrypted, but the certificate isn't verified yet.
 - **Target is a billing country**, not necessarily where the attacked servers are.
 - Cloudflare sometimes changes values without changing `lastUpdated` (see
   [the data dictionary](docs/data-dictionary.md), section 7). Both versions are stored.
+
+## Measurements
+
+Real numbers from the live app (10 Dec 2026), not estimates.
+
+| What                                | Result                                                                                  |
+| ----------------------------------- | --------------------------------------------------------------------------------------- |
+| Ingestion success rate (8–10 Dec)   | **100%**: 65 of 65 runs (4 manual, 2 daily, 59 on-demand)                               |
+| Duplicate snapshots avoided         | **59 of 275 fetches (21%)** were identical to stored data, so they weren't saved again |
+| Full refresh of all 36 datasets     | 29–85 seconds                                                                           |
+| `/api/pairs` latency, live and warm | p50 **153 ms**, p90 307 ms, p99 488 ms; 281 requests, 0 errors                          |
+
+Latency was measured with `autocannon` (5 connections, 10 seconds) from a home connection in India
+to Render's Singapore region, so it includes the network round trip and a 200-row response. The
+server itself answers from memory in a few milliseconds.
 
 ## Known limitations
 

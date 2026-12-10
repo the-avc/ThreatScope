@@ -1,4 +1,12 @@
-import { LAYER_INFO, panel, unitOf } from "../lib/utils";
+import {
+  AUTHOR,
+  AUTHOR_URL,
+  LAYER_INFO,
+  REPO_URL,
+  creditLink,
+  panel,
+  unitOf,
+} from "../lib/utils";
 import type { Layer, SourceMeta } from "../types";
 
 // The key at the bottom of the globe page: what the lines, rings and grey colour mean.
@@ -51,5 +59,21 @@ export function Legend({ layer, color, meta, pairCount }: Props) {
         </span>
       </p>
     </aside>
+  );
+}
+
+// "© 2026 the-avc · Source on GitHub" (bottom-left of the globe page, and the table page footer)
+export function CopyrightLine() {
+  return (
+    <p>
+      © {new Date().getFullYear()}{" "}
+      <a href={AUTHOR_URL} target="_blank" rel="noreferrer" className={creditLink}>
+        {AUTHOR}
+      </a>
+      {" · "}
+      <a href={REPO_URL} target="_blank" rel="noreferrer" className={creditLink}>
+        Source on GitHub
+      </a>
+    </p>
   );
 }

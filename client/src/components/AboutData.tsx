@@ -1,5 +1,12 @@
 import { useRef } from "react";
-import { LAYERS, LAYER_INFO, secondaryButton } from "../lib/utils";
+import {
+  AUTHOR,
+  AUTHOR_URL,
+  LAYERS,
+  LAYER_INFO,
+  REPO_URL,
+  secondaryButton,
+} from "../lib/utils";
 
 // The "About the data" button, plus the explanation box (dialog) it opens.
 // It uses the browser's own <dialog> element, which already handles keyboard focus, closing with
@@ -123,6 +130,28 @@ export function AboutData() {
               Natural Earth
             </a>{" "}
             (public domain).
+          </Section>
+
+          <Section title="Made by">
+            ThreatScope is built by{" "}
+            <a
+              href={AUTHOR_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="text-sky-700 underline underline-offset-2 dark:text-sky-400"
+            >
+              {AUTHOR}
+            </a>
+            . The source code is on{" "}
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="text-sky-700 underline underline-offset-2 dark:text-sky-400"
+            >
+              GitHub
+            </a>
+            .
           </Section>
         </div>
       </dialog>

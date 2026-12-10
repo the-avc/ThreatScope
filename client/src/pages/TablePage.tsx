@@ -1,4 +1,5 @@
 import { LayerSwitch, RangeSelect, SourceTimes } from "../components/Header";
+import { CopyrightLine } from "../components/Legend";
 import {
   LAYER_INFO,
   formatValue,
@@ -147,10 +148,13 @@ export function TablePage(props: Props) {
 
         {content}
 
-        <p className="mt-8 pb-16 text-center text-xs text-slate-500 dark:text-slate-400">
-          Data: Cloudflare Radar (CC BY-NC 4.0) · Country shapes and label
-          points: Natural Earth (public domain)
-        </p>
+        <footer className="mt-8 space-y-1 pb-16 text-center text-xs text-slate-500 dark:text-slate-400">
+          <CopyrightLine />
+          <p>
+            Data: Cloudflare Radar (CC BY-NC 4.0) · Country shapes and label
+            points: Natural Earth (public domain)
+          </p>
+        </footer>
       </main>
     </div>
   );

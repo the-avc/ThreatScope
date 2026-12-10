@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import { useStoredFlag } from "../lib/hooks";
 import type { Theme } from "../lib/theme";
 import {
+  AUTHOR,
+  AUTHOR_URL,
   LAYERS,
   LAYER_INFO,
+  creditLink,
   fieldLabel,
   formatDateTime,
   formatWindow,
@@ -56,7 +59,19 @@ export function Header(props: HeaderProps) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h1 className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">
-              ThreatScope
+              ThreatScope{" "}
+              <span className="text-xs font-normal tracking-normal text-slate-500 dark:text-slate-400">
+                by{" "}
+                <a
+                  href={AUTHOR_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`${AUTHOR} on GitHub`}
+                  className={creditLink}
+                >
+                  {AUTHOR}
+                </a>
+              </span>
             </h1>
             <p className="text-xs text-slate-600 dark:text-slate-400">
               Where DDoS attacks come from and go to, by country

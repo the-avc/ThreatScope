@@ -2,6 +2,16 @@ import type { Centroids, Layer, SourceMeta } from "../types";
 
 // Small helpers and shared text used by many components. Nothing here uses React.
 
+// ---------- Who made it (title card, footers, About dialog) ----------
+
+export const AUTHOR = "the-avc";
+export const AUTHOR_URL = "https://github.com/the-avc";
+export const REPO_URL = "https://github.com/the-avc/ThreatScope";
+
+// A subtle link (credits, sources)
+export const creditLink =
+  "font-medium text-slate-600 underline-offset-2 hover:text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-sky-500 dark:text-slate-300 dark:hover:text-sky-400";
+
 // ---------- Shared Tailwind classes, so panels and buttons look the same everywhere ----------
 
 // A floating card (header, legend, detail panel)

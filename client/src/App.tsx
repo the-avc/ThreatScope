@@ -13,6 +13,7 @@ import {
   useTheme,
 } from "./lib/hooks";
 import { PALETTES } from "./lib/theme";
+import { CopyrightLine } from "./components/Legend";
 import { panel, secondaryButton } from "./lib/utils";
 import { TablePage } from "./pages/TablePage";
 import type {
@@ -223,11 +224,14 @@ export default function App() {
 
       {/* Bottom row: credits (large screens), legend, theme button */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-3 p-3 sm:p-4">
-        <p className="hidden max-w-48 text-[11px] leading-snug text-slate-500 lg:block dark:text-slate-400">
-          Data: Cloudflare Radar (CC BY-NC 4.0)
-          <br />
-          Map: Natural Earth (public domain)
-        </p>
+        <div className="pointer-events-auto hidden max-w-56 text-[11px] leading-snug text-slate-500 lg:block dark:text-slate-400">
+          <CopyrightLine />
+          <p className="mt-1">
+            Data: Cloudflare Radar (CC BY-NC 4.0)
+            <br />
+            Map: Natural Earth (public domain)
+          </p>
+        </div>
         <Legend
           layer={layer}
           color={color}

@@ -5,12 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
 ### Added
 
 - Speed slider in the globe controls (0.25× to 2×) for the laser streaks and target rings. The choice is remembered in the browser, and the slider is disabled while Animate is off.
 - A collapsible "Display settings" section holds Rotate, Animate, Glow and Speed. It is closed by default, and its open or closed state is remembered. "Reset view" and "Table view" stay visible.
 - "About the data" button in the title card (top left; just an ⓘ icon on phones). It opens a methodology dialog covering what the arcs and values mean, why this isn't live traffic, L3 vs L7, Tor and unknown origins, how fresh the data is, its limits, and the data sources. Esc, the Close button or a click outside closes it.
 - GitHub Actions CI (`.github/workflows/ci.yml`): server lint, typecheck and tests, plus client lint and production build, on every push and pull request. No secrets needed.
+- Deployed: the site runs on Vercel (https://threat-scope-seven.vercel.app) and the API on Render, with the database on Supabase.
+- Credit to the author: "by the-avc" in the title card, a "© the-avc · Source on GitHub" line on the globe page (large screens) and the table page, a "Made by" section in the About dialog, and `<meta name="author">`.
+- README: live link, CI badge, demo GIF (`docs/demo.gif`), client and server file tables, and a Measurements section with real numbers from the live app.
 
 ### Changed
 
@@ -26,13 +31,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - README: architecture diagram, shorter setup, deployment settings (Render and Vercel), data caveats and known limitations.
 - `.gitignore` also ignores `.vercel/` and `coverage/`.
 - Hand cursor on everything clickable (buttons, links, the date-range menu, the speed slider), "not allowed" on disabled controls, and a grab / grabbing hand on the globe so it is clear it can be dragged.
+- Client code restructured into fewer, plainer files (26 → 14): `types.ts`, `lib/utils.ts`, `lib/hooks.ts` and `lib/theme.ts`, a flat `components/` folder and `pages/TablePage.tsx`. Tiny one-use files were folded into the files that use them, unused types were removed, and "Table view" / "Back to globe" are now plain links. No visible change.
+- Server code restructured the same way (17 source files → 8), in the style of a classic Express app: `server.ts`, `routes/attack-routes.ts`, `controllers/attack-controllers.ts`, and `lib/` with `db.ts`, `cloudflare.ts`, `ingest.ts` and `data.ts`. Environment and query checks are plain `if` statements (Zod is kept only for checking Cloudflare's answers), and the Cloudflare client is one plain function with the same retry rules. API responses are unchanged, except that a 400 now gives `details` as one sentence. Tests now fake `fetch` and the Prisma client.
 
 ### Removed
 
 - Prettier (config files, the `format` scripts and the dev dependency in both packages). Code is formatted by the editor; ESLint still checks it.
 - `docs/sample-responses/` (identical copies of `server/tests/fixtures/`, plus an old fetch record) and the one-off `npm run fetch-samples` script that wrote them. `docs/data-dictionary.md` stays and now points at the fixtures.
-- Client code restructured into fewer, plainer files (26 → 14): `types.ts`, `lib/utils.ts`, `lib/hooks.ts` and `lib/theme.ts`, a flat `components/` folder and `pages/TablePage.tsx`. Tiny one-use files were folded into the files that use them, unused types were removed, and "Table view" / "Back to globe" are now plain links. No visible change.
-- Server code restructured the same way (17 source files → 8), in the style of a classic Express app: `server.ts`, `routes/attack-routes.ts`, `controllers/attack-controllers.ts`, and `lib/` with `db.ts`, `cloudflare.ts`, `ingest.ts` and `data.ts`. Environment and query checks are plain `if` statements (Zod is kept only for checking Cloudflare's answers), and the Cloudflare client is one plain function with the same retry rules. API responses are unchanged, except that a 400 now gives `details` as one sentence. Tests now fake `fetch` and the Prisma client.
 
 ## [0.5.0] - 2026-12-08
 
